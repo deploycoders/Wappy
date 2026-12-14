@@ -229,14 +229,19 @@ export async function POST(request: NextRequest) {
       { onConflict: "tenant_id,key" }
     );
 
-    // 4. Si se suministra Phone Number ID de WhatsApp, registrar canal
-    if (whatsappPhoneNumberId && whatsappPhoneNumberId.trim()) {
+    // 4. Si se suministra Phone Number ID de WhatsApp, registrar canal (limpiando caracteres Unicode invisibles de Meta)
+    const sanitizedPhoneNumberId = (whatsappPhoneNumberId || "")
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\s]/g, "");
+    const sanitizedAccessToken = (whatsappAccessToken || "")
+      .replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\s]/g, "");
+
+    if (sanitizedPhoneNumberId) {
       await admin.from("tenant_channels").insert({
         tenant_id: tenant.id,
         provider: "whatsapp",
-        external_id: whatsappPhoneNumberId.trim(),
+        external_id: sanitizedPhoneNumberId,
         display_name: whatsappDisplayName.trim(),
-        access_token: whatsappAccessToken?.trim() || null,
+        access_token: sanitizedAccessToken || null,
         is_active: true,
       });
     }

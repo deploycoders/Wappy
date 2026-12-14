@@ -68,7 +68,16 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const cleanPhoneId = phoneNumberId.trim();
+    const cleanPhoneId = phoneNumberId.replace(
+      /[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\s]/g,
+      ""
+    );
+    if (!cleanPhoneId) {
+      return NextResponse.json(
+        { success: false, error: "Phone Number ID es requerido" },
+        { status: 400 }
+      );
+    }
     const supabase = getSupabaseAdmin();
 
     // Check if another tenant has claimed this phone number id
@@ -94,8 +103,12 @@ export async function POST(request: NextRequest) {
       .eq("provider", "whatsapp")
       .maybeSingle();
 
-    const tokenToSave = accessToken && accessToken.trim() !== ""
-      ? accessToken.trim()
+    const cleanAccessToken =
+      typeof accessToken === "string"
+        ? accessToken.replace(/[\u200B-\u200F\u202A-\u202E\u2066-\u2069\uFEFF\s]/g, "")
+        : "";
+    const tokenToSave = cleanAccessToken
+      ? cleanAccessToken
       : currentChannel?.access_token || process.env.WHATSAPP_ACCESS_TOKEN || "";
 
     let saveResult;
