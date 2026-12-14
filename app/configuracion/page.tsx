@@ -8,6 +8,7 @@ import {
   Bot,
   Check,
   CheckCircle2,
+  ChevronDown,
   Database,
   HelpCircle,
   KeyRound,
@@ -28,6 +29,7 @@ import { playMessageChime, playHandoffAlert, initAudio } from "@/lib/sound";
 import { useAuth } from "@/context/AuthContext";
 import { BotConfig, BotFAQ, DEFAULT_BOT_CONFIG } from "@/lib/botConfig";
 import { tenantRequestHeaders } from "@/lib/tenantClient";
+import { MetaEmbeddedSignupCard } from "@/components/MetaEmbeddedSignupCard";
 
 export default function ConfiguracionPage() {
   const { user, activeTenant } = useAuth();
@@ -47,6 +49,7 @@ export default function ConfiguracionPage() {
   const [savingWa, setSavingWa] = useState(false);
   const [waSavedSuccess, setWaSavedSuccess] = useState(false);
   const [waError, setWaError] = useState<string | null>(null);
+  const [showManualWaForm, setShowManualWaForm] = useState(false);
 
   // Modal / Form para agregar nueva FAQ
   const [newFaqQuestion, setNewFaqQuestion] = useState("");
@@ -543,7 +546,41 @@ export default function ConfiguracionPage() {
           </span>
         </div>
 
-        <form onSubmit={handleSaveWaChannel} className="space-y-4">
+        <MetaEmbeddedSignupCard
+          tenantId={activeTenant?.id}
+          isConnected={Boolean(waPhoneId && waMaskedToken)}
+          connectedLabel={waDisplayName || waPhoneId}
+          onConnected={async () => {
+            if (!activeTenant?.id) return;
+            try {
+              const headers = await tenantRequestHeaders(activeTenant.id);
+              const res = await fetch("/api/channels/whatsapp", { headers, cache: "no-store" });
+              const data = await res.json();
+              if (data.success && data.channel) {
+                setWaPhoneId(data.channel.phoneNumberId || "");
+                setWaDisplayName(data.channel.displayName || "WhatsApp Principal");
+                setWaMaskedToken(data.channel.maskedToken || "");
+              }
+            } catch (err) {
+              console.warn("Error recargando canal WhatsApp:", err);
+            }
+          }}
+        />
+
+        <div className="border-t border-line/60 pt-3">
+          <button
+            type="button"
+            onClick={() => setShowManualWaForm((prev) => !prev)}
+            className="flex w-full items-center justify-between text-xs font-medium text-on-surface-variant hover:text-on-surface transition py-1 cursor-pointer"
+          >
+            <span>Configuración manual (Phone Number ID y Token de Meta)</span>
+            <ChevronDown
+              className={`size-4 transition-transform ${showManualWaForm || waError ? "rotate-180" : ""}`}
+            />
+          </button>
+
+          {(showManualWaForm || Boolean(waError)) && (
+        <form onSubmit={handleSaveWaChannel} className="space-y-4 pt-3">
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">
@@ -618,6 +655,8 @@ export default function ConfiguracionPage() {
             </button>
           </div>
         </form>
+          )}
+        </div>
       </section>
 
       {/* SECCIÓN 4: ESTADO DE SERVICIOS */}

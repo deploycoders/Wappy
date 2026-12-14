@@ -19,7 +19,9 @@ import {
   Layers,
   ArrowUpDown,
   X,
+  FileSpreadsheet,
 } from "lucide-react";
+import { CatalogImportModal } from "@/components/CatalogImportModal";
 
 interface CatalogItem {
   id: string;
@@ -44,6 +46,7 @@ export default function CatalogoPage() {
   const [search, setSearch] = useState<string>("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [showModal, setShowModal] = useState<boolean>(false);
+  const [showImportModal, setShowImportModal] = useState<boolean>(false);
   const [editingItem, setEditingItem] = useState<CatalogItem | null>(null);
   const [saving, setSaving] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -63,7 +66,7 @@ export default function CatalogoPage() {
     setLoading(true);
     try {
       const headers = await tenantRequestHeaders(activeTenant?.id);
-      const res = await fetch("/api/catalog?limit=100", { headers });
+      const res = await fetch("/api/catalog?limit=500", { headers });
       const data = await res.json();
       if (res.ok && data.items) {
         setItems(data.items);
@@ -252,6 +255,13 @@ export default function CatalogoPage() {
               title="Recargar catálogo"
             >
               <RefreshCw className={`w-4 h-4 ${loading ? "animate-spin" : ""}`} />
+            </button>
+            <button
+              onClick={() => setShowImportModal(true)}
+              className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl border border-surface-container-high bg-surface-container-low hover:bg-surface-container text-on-surface font-semibold text-xs transition"
+            >
+              <FileSpreadsheet className="w-4 h-4 text-primary" />
+              <span>Importar Excel</span>
             </button>
             <button
               onClick={handleOpenCreate}
@@ -637,6 +647,15 @@ export default function CatalogoPage() {
             </form>
           </div>
         </div>
+      )}
+      {showImportModal && (
+        <CatalogImportModal
+          tenantId={activeTenant?.id}
+          onClose={() => setShowImportModal(false)}
+          onImported={() => {
+            fetchCatalog();
+          }}
+        />
       )}
     </div>
   );
