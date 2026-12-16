@@ -6,6 +6,7 @@ import {
   Activity,
   ArrowRight,
   Bot,
+  CalendarCheck2,
   CheckCircle2,
   Clock,
   Contact,
@@ -15,6 +16,7 @@ import {
   RefreshCw,
   Search,
   Sparkles,
+  TrendingUp,
   X,
   Zap,
 } from "lucide-react";
@@ -125,6 +127,15 @@ export default function DashboardPage() {
   const { activeTenant } = useAuth();
   const [conversations, setConversations] = useState<ConversationRow[]>([]);
   const [totalContacts, setTotalContacts] = useState<number>(0);
+  const [conversionStats, setConversionStats] = useState({
+    wonLeads: 0,
+    hotLeads: 0,
+    apptConfirmed: 0,
+    apptCancelled: 0,
+    apptTotal: 0,
+    botRepliesMonth: 0,
+    humanRepliesMonth: 0,
+  });
   const [loading, setLoading] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<"all" | "ai" | "waiting">("all");
@@ -190,12 +201,72 @@ export default function DashboardPage() {
         setLastSyncSeconds(0);
       }
 
-      const { count } = await supabase
-        .from("contacts")
-        .select("*", { count: "exact", head: true })
-        .eq("tenant_id", activeTenant.id);
+      const startOfMonthIso = new Date(
+        Date.UTC(new Date().getUTCFullYear(), new Date().getUTCMonth(), 1, 0, 0, 0)
+      ).toISOString();
 
-      setTotalContacts(count ?? 0);
+      const [
+        { count: contactsCount },
+        { count: wonCount },
+        { count: hotCount },
+        { count: apptConfirmedCount },
+        { count: apptCancelledCount },
+        { count: apptTotalCount },
+        { count: botMonthCount },
+        { count: humanMonthCount },
+      ] = await Promise.all([
+        supabase
+          .from("contacts")
+          .select("*", { count: "exact", head: true })
+          .eq("tenant_id", activeTenant.id),
+        supabase
+          .from("contact_tags")
+          .select("*", { count: "exact", head: true })
+          .eq("tenant_id", activeTenant.id)
+          .eq("tag_id", "won"),
+        supabase
+          .from("contact_tags")
+          .select("*", { count: "exact", head: true })
+          .eq("tenant_id", activeTenant.id)
+          .eq("tag_id", "hot"),
+        supabase
+          .from("tenant_appointments")
+          .select("*", { count: "exact", head: true })
+          .eq("tenant_id", activeTenant.id)
+          .in("status", ["confirmed", "completed"]),
+        supabase
+          .from("tenant_appointments")
+          .select("*", { count: "exact", head: true })
+          .eq("tenant_id", activeTenant.id)
+          .eq("status", "cancelled"),
+        supabase
+          .from("tenant_appointments")
+          .select("*", { count: "exact", head: true })
+          .eq("tenant_id", activeTenant.id),
+        supabase
+          .from("messages")
+          .select("*", { count: "exact", head: true })
+          .eq("tenant_id", activeTenant.id)
+          .eq("sender", "bot")
+          .gte("created_at", startOfMonthIso),
+        supabase
+          .from("messages")
+          .select("*", { count: "exact", head: true })
+          .eq("tenant_id", activeTenant.id)
+          .eq("sender", "agent")
+          .gte("created_at", startOfMonthIso),
+      ]);
+
+      setTotalContacts(contactsCount ?? 0);
+      setConversionStats({
+        wonLeads: wonCount ?? 0,
+        hotLeads: hotCount ?? 0,
+        apptConfirmed: apptConfirmedCount ?? 0,
+        apptCancelled: apptCancelledCount ?? 0,
+        apptTotal: apptTotalCount ?? 0,
+        botRepliesMonth: botMonthCount ?? 0,
+        humanRepliesMonth: humanMonthCount ?? 0,
+      });
     } catch (err) {
       console.warn("Error cargando métricas del tenant:", err);
     } finally {
@@ -384,6 +455,79 @@ export default function DashboardPage() {
             </span>
           </div>
           <div className="mt-2 text-xs text-on-surface-variant">Base de clientes</div>
+        </div>
+      </div>
+
+      {/* 4.5 Métricas de Conversión y Efectividad */}
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+        <div className="bg-panel rounded-xl p-4 border border-line flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-on-surface-variant">
+              Conversión de Leads
+            </span>
+            <TrendingUp className="w-4 h-4 text-primary" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-semibold text-on-surface tracking-tight">
+              {totalContacts > 0
+                ? `${Math.round((conversionStats.wonLeads / totalContacts) * 100)}%`
+                : "0%"}
+            </span>
+            <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
+              {conversionStats.wonLeads} ganados
+            </span>
+          </div>
+          <div className="mt-2 text-xs text-on-surface-variant">
+            {conversionStats.hotLeads} leads calientes en seguimiento
+          </div>
+        </div>
+
+        <div className="bg-panel rounded-xl p-4 border border-line flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-on-surface-variant">
+              Efectividad de Agenda
+            </span>
+            <CalendarCheck2 className="w-4 h-4 text-primary" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-semibold text-on-surface tracking-tight">
+              {conversionStats.apptTotal > 0
+                ? `${Math.round((conversionStats.apptConfirmed / conversionStats.apptTotal) * 100)}%`
+                : "—"}
+            </span>
+            <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/25">
+              {conversionStats.apptConfirmed} confirmadas
+            </span>
+          </div>
+          <div className="mt-2 text-xs text-on-surface-variant">
+            {conversionStats.apptCancelled} canceladas de {conversionStats.apptTotal} citas totales
+          </div>
+        </div>
+
+        <div className="bg-panel rounded-xl p-4 border border-line flex flex-col justify-between">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-medium text-on-surface-variant">
+              Automatización IA (Mes)
+            </span>
+            <Bot className="w-4 h-4 text-primary" />
+          </div>
+          <div className="mt-2 flex items-baseline gap-2">
+            <span className="text-2xl font-semibold text-on-surface tracking-tight">
+              {conversionStats.botRepliesMonth + conversionStats.humanRepliesMonth > 0
+                ? `${Math.round(
+                    (conversionStats.botRepliesMonth /
+                      (conversionStats.botRepliesMonth + conversionStats.humanRepliesMonth)) *
+                      100
+                  )}%`
+                : "—"}
+            </span>
+            <span className="text-[11px] font-medium px-1.5 py-0.5 rounded-md bg-primary/15 text-primary border border-primary/25">
+              {conversionStats.botRepliesMonth} bot
+            </span>
+          </div>
+          <div className="mt-2 text-xs text-on-surface-variant">
+            {conversionStats.humanRepliesMonth} respuestas manuales de asesores este mes
+          </div>
         </div>
       </div>
 

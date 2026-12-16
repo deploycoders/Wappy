@@ -28,6 +28,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { CRM_TAGS, CRMTag, getAllTagsMap, loadTagsFromDB, toggleLeadTag } from "@/lib/tags";
 import { exportLeadsToCSV } from "@/lib/export";
+import { exportRowsToXlsx } from "@/lib/exportExcel";
 import { useAuth } from "@/context/AuthContext";
 
 export type PipelineStage =
@@ -299,6 +300,22 @@ export default function PipelinePage() {
     exportLeadsToCSV(exportable, `Pipeline_Wappy_${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
+  const handleExportExcel = async () => {
+    await exportRowsToXlsx({
+      fileName: `Pipeline_Wappy_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: "Pipeline",
+      headers: ["Lead", "Teléfono", "Etapa", "Estado chat", "Etiquetas", "Último mensaje"],
+      rows: filteredLeads.map((l) => [
+        l.name,
+        l.phone,
+        l.stage,
+        l.status,
+        l.tags.map((tId) => CRM_TAGS.find((t) => t.id === tId)?.name || tId).join(", "),
+        l.lastMessage || "",
+      ]),
+    });
+  };
+
   return (
     <div className="w-full space-y-6 p-4 sm:p-6 lg:px-8 pb-16">
       {/* Encabezado Principal */}
@@ -331,15 +348,24 @@ export default function PipelinePage() {
             <span className="hidden sm:inline">Actualizar</span>
           </button>
 
-          {/* Botón Exportar CSV / Excel */}
+          {/* Botones Exportar Excel / CSV */}
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-panel px-3 py-2 text-xs font-semibold text-on-surface hover:border-primary/40 hover:text-primary transition cursor-pointer"
+            title="Descargar pipeline en Excel (.xlsx)"
+          >
+            <Download className="size-3.5 text-primary" />
+            <span>Excel</span>
+          </button>
           <button
             type="button"
             onClick={handleExport}
             className="inline-flex items-center gap-1.5 rounded-xl bg-signal px-3.5 py-2 text-xs font-bold text-ink shadow-glow transition hover:bg-emerald-300 active:scale-95"
-            title="Descargar listado en formato Excel / CSV"
+            title="Descargar listado en formato CSV"
           >
             <Download className="size-3.5" />
-            <span>Exportar CSV</span>
+            <span>CSV</span>
           </button>
         </div>
       </header>

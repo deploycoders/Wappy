@@ -15,6 +15,7 @@ import {
 import { supabase } from "@/lib/supabase";
 import { CRM_TAGS, getAllTagsMap, loadTagsFromDB } from "@/lib/tags";
 import { exportLeadsToCSV } from "@/lib/export";
+import { exportRowsToXlsx } from "@/lib/exportExcel";
 import { useAuth } from "@/context/AuthContext";
 
 interface ContactItem {
@@ -129,6 +130,24 @@ export default function ContactosPage() {
     exportLeadsToCSV(exportable, `Contactos_Wappy_${new Date().toISOString().slice(0, 10)}.csv`);
   };
 
+  const handleExportExcel = async () => {
+    await exportRowsToXlsx({
+      fileName: `Contactos_Wappy_${new Date().toISOString().slice(0, 10)}.xlsx`,
+      sheetName: "Contactos",
+      headers: ["Nombre", "Teléfono", "Estado", "Etiquetas", "Último mensaje", "Fecha registro"],
+      rows: filteredContacts.map((c) => [
+        c.name || "Sin nombre",
+        c.phone,
+        c.conversation?.status || "Sin conversación",
+        (tagsMap[c.id] || [])
+          .map((tId) => CRM_TAGS.find((t) => t.id === tId)?.name || tId)
+          .join(", "),
+        c.conversation?.last_message_preview || "",
+        formatDate(c.created_at),
+      ]),
+    });
+  };
+
   const formatDate = (dateStr: string) => {
     if (!dateStr) return "-";
     return new Date(dateStr).toLocaleDateString("es-ES", {
@@ -169,15 +188,24 @@ export default function ContactosPage() {
             />
           </div>
 
-          {/* Botón Exportar */}
+          {/* Botones Exportar */}
+          <button
+            type="button"
+            onClick={handleExportExcel}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-line bg-panel px-3 py-2 text-xs font-semibold text-on-surface hover:border-primary/40 hover:text-primary transition cursor-pointer"
+            title="Descargar directorio en formato Excel (.xlsx)"
+          >
+            <Download className="size-3.5 text-primary" />
+            <span>Excel</span>
+          </button>
           <button
             type="button"
             onClick={handleExportCSV}
             className="inline-flex items-center gap-1.5 rounded-xl bg-signal px-3.5 py-2 text-xs font-bold text-ink shadow-glow transition hover:bg-emerald-300 active:scale-95"
-            title="Exportar directorio a Excel / CSV"
+            title="Exportar directorio a CSV"
           >
             <Download className="size-3.5" />
-            <span>Exportar CSV</span>
+            <span>CSV</span>
           </button>
         </div>
       </header>

@@ -5,6 +5,7 @@ import {
   AlertCircle,
   Calendar,
   CalendarDays,
+  Download,
   List,
   Plus,
   RefreshCw,
@@ -14,6 +15,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { supabase } from "@/lib/supabase";
 import { tenantRequestHeaders } from "@/lib/tenantClient";
+import { exportRowsToXlsx } from "@/lib/exportExcel";
 import {
   AppointmentItem,
   AppointmentSegment,
@@ -468,6 +470,32 @@ export default function CitasPage() {
 
           {/* Acciones del encabezado */}
           <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={async () => {
+                await exportRowsToXlsx({
+                  fileName: `Citas_Wappy_${new Date().toISOString().slice(0, 10)}.xlsx`,
+                  sheetName: "Citas",
+                  headers: ["Cliente", "Teléfono", "Inicio", "Fin", "Motivo", "Estado", "Notas"],
+                  rows: filteredAppointments.map((a) => [
+                    a.patient_name,
+                    a.patient_phone,
+                    new Date(a.start_at).toLocaleString("es-ES"),
+                    new Date(a.end_at).toLocaleString("es-ES"),
+                    a.reason || "",
+                    a.status,
+                    a.notes || "",
+                  ]),
+                });
+              }}
+              disabled={filteredAppointments.length === 0}
+              title="Exportar citas visibles a Excel (.xlsx)"
+              className="inline-flex items-center gap-1.5 h-9 px-3 rounded-[10px] border border-surface-container-highest bg-panel hover:bg-surface-container text-on-surface text-xs font-medium transition-colors disabled:opacity-40 cursor-pointer"
+            >
+              <Download className="w-3.5 h-3.5 text-primary" />
+              <span className="hidden sm:inline">Excel</span>
+            </button>
+
             <button
               type="button"
               onClick={() => loadAll(true)}

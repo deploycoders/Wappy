@@ -260,6 +260,9 @@ export default function ChatPage() {
   // Filtros y búsqueda
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<FilterStatus>("all");
+  const [assignmentFilter, setAssignmentFilter] = useState<"all" | "mine" | "unassigned">("all");
+  const [tagFilter, setTagFilter] = useState<string>("all");
+  const [onlyUnread, setOnlyUnread] = useState<boolean>(false);
 
   // Notas del asesor por contacto (guardadas en localStorage)
   const [advisorNotes, setAdvisorNotes] = useState<Record<string, string>>({});
@@ -1004,7 +1007,7 @@ export default function ChatPage() {
     }
   };
 
-  // Conversaciones filtradas por búsqueda y estado
+  // Conversaciones filtradas por búsqueda, estado, asignación, etiqueta y no leídos
   const filteredConversations = useMemo(() => {
     return conversations.filter((c) => {
       const contactName = (c.contacts?.name || "").toLowerCase();
@@ -1021,9 +1024,32 @@ export default function ChatPage() {
       const matchesStatus =
         statusFilter === "all" ? true : c.status === statusFilter;
 
-      return matchesSearch && matchesStatus;
+      const assignedId = assignmentsMap[c.contact_id] || (c as any).assigned_user_id || "unassigned";
+      const matchesAssignment =
+        assignmentFilter === "all"
+          ? true
+          : assignmentFilter === "mine"
+          ? Boolean(user?.id && assignedId === user.id)
+          : !assignedId || assignedId === "unassigned";
+
+      const contactTags = leadTagsMap[c.contact_id] || [];
+      const matchesTag = tagFilter === "all" ? true : contactTags.includes(tagFilter);
+
+      const matchesUnread = !onlyUnread ? true : Number((c as any).unread_count || 0) > 0;
+
+      return matchesSearch && matchesStatus && matchesAssignment && matchesTag && matchesUnread;
     });
-  }, [conversations, searchTerm, statusFilter]);
+  }, [
+    conversations,
+    searchTerm,
+    statusFilter,
+    assignmentFilter,
+    tagFilter,
+    onlyUnread,
+    assignmentsMap,
+    leadTagsMap,
+    user?.id,
+  ]);
 
   const waitingCount = conversations.filter((c) => c.status === "waiting_agent").length;
 
@@ -1124,6 +1150,74 @@ export default function ChatPage() {
               >
                 Asesor
               </button>
+            </div>
+
+            {/* Filtros avanzados: Asignación, Etiqueta Kanban y No leídos */}
+            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() =>
+                  setAssignmentFilter((prev) =>
+                    prev === "all" ? "mine" : prev === "mine" ? "unassigned" : "all"
+                  )
+                }
+                className={`rounded-lg border px-2 py-1 font-medium transition cursor-pointer ${
+                  assignmentFilter !== "all"
+                    ? "border-primary/40 bg-primary/15 text-primary"
+                    : "border-line bg-ink/50 text-slate-400 hover:text-white"
+                }`}
+                title="Alternar: Todos / Mis chats / Sin asignar"
+              >
+                {assignmentFilter === "all"
+                  ? "Asignación: Todos"
+                  : assignmentFilter === "mine"
+                  ? "Mis chats"
+                  : "Sin asignar"}
+              </button>
+
+              <select
+                value={tagFilter}
+                onChange={(e) => setTagFilter(e.target.value)}
+                aria-label="Filtrar por etiqueta Kanban"
+                className={`rounded-lg border px-2 py-1 font-medium outline-none transition cursor-pointer ${
+                  tagFilter !== "all"
+                    ? "border-primary/40 bg-primary/15 text-primary"
+                    : "border-line bg-ink/50 text-slate-400"
+                }`}
+              >
+                <option value="all">Todas las etiquetas</option>
+                {CRM_TAGS.map((tag) => (
+                  <option key={tag.id} value={tag.id}>
+                    {tag.name}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                type="button"
+                onClick={() => setOnlyUnread((prev) => !prev)}
+                className={`rounded-lg border px-2 py-1 font-medium transition cursor-pointer ${
+                  onlyUnread
+                    ? "border-amber-400/40 bg-amber-400/15 text-amber-300"
+                    : "border-line bg-ink/50 text-slate-400 hover:text-white"
+                }`}
+              >
+                No leídos
+              </button>
+
+              {(assignmentFilter !== "all" || tagFilter !== "all" || onlyUnread) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setAssignmentFilter("all");
+                    setTagFilter("all");
+                    setOnlyUnread(false);
+                  }}
+                  className="text-[10px] text-slate-400 hover:text-white underline px-1 cursor-pointer"
+                >
+                  Limpiar
+                </button>
+              )}
             </div>
           </div>
 
