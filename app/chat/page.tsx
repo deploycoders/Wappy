@@ -1054,7 +1054,7 @@ export default function ChatPage() {
   const waitingCount = conversations.filter((c) => c.status === "waiting_agent").length;
 
   return (
-    <div className="h-full w-full p-0 md:p-3 lg:p-4 flex flex-col overflow-hidden">
+    <div className="h-full w-full p-0 md:p-3 lg:p-4 flex flex-col overflow-hidden overscroll-none">
       <div className="flex h-full w-full flex-1 flex-col overflow-hidden rounded-none md:rounded-2xl border-0 md:border md:border-line bg-panel/90 shadow-none md:shadow-2xl backdrop-blur-xl">
         {/* Contenedor Principal: En tablet y desktop (md+) muestra lista y chat lado a lado. En móvil conmuta entre lista y chat */}
         <div className="relative flex flex-1 overflow-hidden w-full">

@@ -313,10 +313,10 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
           {/* Área de contenido aislada por tenant (remonta limpio al cambiar de organización) */}
           <main
             key={activeTenant?.id || "no-tenant"}
-            className={`relative bg-background ${
+            className={`bg-background ${
               isChatPage
-                ? "pt-0 md:pt-14 pb-0 md:pb-0 h-[100dvh] md:h-screen overflow-hidden"
-                : "pt-0 md:pt-14 pb-20 md:pb-8 min-h-screen"
+                ? "fixed inset-0 z-30 md:static md:inset-auto md:z-auto pt-0 md:pt-14 pb-0 h-[100dvh] md:h-screen overflow-hidden overscroll-none"
+                : "relative pt-0 md:pt-14 pb-20 md:pb-8 min-h-screen"
             }`}
           >
             {!isChatPage && <TenantAlertBanner tenantId={activeTenant?.id} />}
