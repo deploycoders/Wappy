@@ -588,11 +588,18 @@ export async function POST(request: NextRequest) {
                 });
                 if (!quotaEval.allowed) {
                   console.warn(`⚠️ ${quotaEval.reason} (tenant=${tenantId}). IA pausada; asesores humanos siguen activos.`);
+                  // Pasar la conversación a waiting_agent para atención manual y evitar avisos duplicados
+                  await supabase
+                    .from("conversations")
+                    .update({ status: "waiting_agent" })
+                    .eq("id", conversationId)
+                    .eq("tenant_id", tenantId);
+
                   await supabase.from("messages").insert({
                     tenant_id: tenantId,
                     conversation_id: conversationId,
                     sender: "system",
-                    content: `Cuota mensual de respuestas automáticas alcanzada (${quotaEval.effectiveUsed}/${quotaEval.limit}). Un asesor humano puede continuar atendiendo este chat.`,
+                    content: `Límite mensual del plan alcanzado (${quotaEval.effectiveUsed}/${quotaEval.limit} respuestas IA). Bot pausado automáticamente: continúa respondiendo de forma manual.`,
                   });
                   continue;
                 }

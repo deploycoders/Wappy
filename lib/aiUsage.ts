@@ -40,14 +40,84 @@ export function emptyTenantAiUsage(now = new Date()): TenantAiUsageMetrics {
   };
 }
 
+export interface GeminiModelRate {
+  id: string;
+  label: string;
+  inputPerMillion: number;
+  outputPerMillion: number;
+}
+
+export const GEMINI_MODEL_RATES: GeminiModelRate[] = [
+  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash-Lite", inputPerMillion: 0.1, outputPerMillion: 0.4 },
+  { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash-Lite", inputPerMillion: 0.25, outputPerMillion: 1.5 },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", inputPerMillion: 0.3, outputPerMillion: 2.5 },
+  { id: "gemini-3-flash-preview", label: "Gemini 3 Flash Preview", inputPerMillion: 0.5, outputPerMillion: 3.0 },
+  { id: "gemini-3.5-flash", label: "Gemini 3.5 Flash", inputPerMillion: 0.5, outputPerMillion: 3.0 },
+  { id: "gemini-3.8-flash", label: "Gemini 3.8 Flash (Intro)", inputPerMillion: 0.75, outputPerMillion: 3.75 },
+];
+
+export function getModelRate(modelId?: string): GeminiModelRate {
+  if (modelId) {
+    const clean = modelId.toLowerCase().trim();
+    const exact = GEMINI_MODEL_RATES.find((m) => m.id === clean);
+    if (exact) return exact;
+    if (clean.includes("3.5-flash-lite") || clean.includes("3.1-flash-lite")) {
+      return GEMINI_MODEL_RATES[1];
+    }
+    if (clean.includes("flash-lite")) return GEMINI_MODEL_RATES[0];
+    if (clean.includes("3.8")) return GEMINI_MODEL_RATES[5];
+    if (clean.includes("2.5-flash")) return GEMINI_MODEL_RATES[2];
+  }
+  return GEMINI_MODEL_RATES[3]; // gemini-3-flash-preview por defecto
+}
+
 /**
- * Estima el costo referencial en USD basado en tarifas estándar de Gemini Flash
- * (~$0.10 / 1M tokens de entrada, ~$0.40 / 1M tokens de salida).
+ * Estima el costo en USD según las tarifas oficiales por 1M de tokens del modelo usado.
  */
-export function estimateGeminiCostUsd(promptTokens: number, outputTokens: number): number {
-  const inputCost = (Math.max(0, promptTokens) / 1_000_000) * 0.1;
-  const outputCost = (Math.max(0, outputTokens) / 1_000_000) * 0.4;
+export function estimateGeminiCostUsd(
+  promptTokens: number,
+  outputTokens: number,
+  modelId?: string
+): number {
+  const rate = getModelRate(modelId);
+  const inputCost = (Math.max(0, promptTokens) / 1_000_000) * rate.inputPerMillion;
+  const outputCost = (Math.max(0, outputTokens) / 1_000_000) * rate.outputPerMillion;
   return Number((inputCost + outputCost).toFixed(4));
+}
+
+export function calculateSaasPlanEconomics(params: {
+  modelId: string;
+  repliesPerMonth: number;
+  avgInputTokens: number;
+  avgOutputTokens: number;
+  planPriceUsd: number;
+  clientCount: number;
+}) {
+  const replies = Math.max(0, params.repliesPerMonth);
+  const clients = Math.max(1, params.clientCount);
+  const price = Math.max(0, params.planPriceUsd);
+
+  const inputTokensPerClient = replies * Math.max(0, params.avgInputTokens);
+  const outputTokensPerClient = replies * Math.max(0, params.avgOutputTokens);
+  const totalTokensPerClient = inputTokensPerClient + outputTokensPerClient;
+
+  const aiCostPerClient = estimateGeminiCostUsd(
+    inputTokensPerClient,
+    outputTokensPerClient,
+    params.modelId
+  );
+  const profitPerClient = Number((price - aiCostPerClient).toFixed(2));
+  const marginPct = price > 0 ? Number((((price - aiCostPerClient) / price) * 100).toFixed(1)) : 0;
+
+  return {
+    totalTokensPerClient,
+    aiCostPerClient,
+    profitPerClient,
+    marginPct,
+    totalRevenue: Number((price * clients).toFixed(2)),
+    totalAiCost: Number((aiCostPerClient * clients).toFixed(2)),
+    totalProfit: Number(((price - aiCostPerClient) * clients).toFixed(2)),
+  };
 }
 
 export function formatCompactTokens(tokens: number): string {

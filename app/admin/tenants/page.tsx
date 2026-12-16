@@ -27,6 +27,7 @@ import { useAuth } from "@/context/AuthContext";
 import { tenantRequestHeaders } from "@/lib/tenantClient";
 import { PLAN_DEFAULTS, PlanTier, getSubscriptionBadge } from "@/lib/planQuota";
 import { formatCompactTokens } from "@/lib/aiUsage";
+import { AdminPlanCalculator } from "@/components/AdminPlanCalculator";
 
 interface EnrichedTenant {
   id: string;
@@ -418,6 +419,9 @@ export default function TenantsMasterPage() {
           </p>
         </div>
       </div>
+
+      {/* Calculadora de Planes y Costos IA */}
+      <AdminPlanCalculator defaultClientCount={Math.max(1, activeCount || totalTenants || 10)} />
 
       {/* Barra de Filtros y Búsqueda */}
       <div className="flex flex-col sm:flex-row items-center justify-between gap-3">

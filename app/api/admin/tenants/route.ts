@@ -156,8 +156,17 @@ export async function GET(request: NextRequest) {
             monthlyPromptTokens,
             monthlyOutputTokens,
             totalTokens,
-            estimatedMonthlyCostUsd: estimateGeminiCostUsd(monthlyPromptTokens, monthlyOutputTokens),
-            estimatedTotalCostUsd: estimateGeminiCostUsd(totalPromptTokens, totalOutputTokens),
+            lastModel: rawUsage.lastModel || null,
+            estimatedMonthlyCostUsd: estimateGeminiCostUsd(
+              monthlyPromptTokens,
+              monthlyOutputTokens,
+              rawUsage.lastModel
+            ),
+            estimatedTotalCostUsd: estimateGeminiCostUsd(
+              totalPromptTokens,
+              totalOutputTokens,
+              rawUsage.lastModel
+            ),
           },
           owner: {
             userId: ownerMember?.user_id || null,
