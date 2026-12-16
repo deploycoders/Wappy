@@ -357,6 +357,58 @@ export default function ConfiguracionPage() {
             </p>
           </div>
 
+          {/* Modo de Cierre Comercial */}
+          <div className="sm:col-span-2 space-y-2">
+            <label className="text-xs font-semibold text-slate-300">
+              Modo de Cierre Comercial del Bot
+            </label>
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              {[
+                {
+                  id: "hybrid" as const,
+                  title: "Híbrido (Recomendado)",
+                  desc: "Cotiza, agenda citas y pasa al asesor solo cuando el cliente está listo para pagar o cerrar.",
+                },
+                {
+                  id: "autonomous" as const,
+                  title: "Cierre Autónomo",
+                  desc: "Cierra pedidos y envía datos/link de pago directamente; solo escala por comprobantes o reclamos.",
+                },
+                {
+                  id: "advisor_only" as const,
+                  title: "Derivar a Asesor",
+                  desc: "Solo saluda, filtra dudas iniciales y transfiere de inmediato a un asesor humano para cotizar.",
+                },
+              ].map((opt) => {
+                const active = (config.closingMode || "hybrid") === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => setConfig({ ...config, closingMode: opt.id })}
+                    className={`text-left rounded-xl border p-3 transition cursor-pointer ${
+                      active
+                        ? "border-primary bg-primary/10 text-on-surface"
+                        : "border-line bg-ink/50 text-on-surface-variant hover:border-line/80"
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-on-surface">{opt.title}</span>
+                      <span
+                        className={`size-2 rounded-full shrink-0 ${
+                          active ? "bg-primary" : "bg-surface-container-high"
+                        }`}
+                      />
+                    </div>
+                    <p className="mt-1 text-[11px] text-on-surface-variant leading-relaxed">
+                      {opt.desc}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
           {/* Reglas de Negocio y Guardrails */}
           <div className="sm:col-span-2 space-y-1.5">
             <label className="text-xs font-semibold text-slate-300 flex items-center justify-between">

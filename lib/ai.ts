@@ -35,6 +35,7 @@ export interface AIResponse {
   conversationStage?: string;
   suggestedTags?: string[];
   detectedEntities?: Record<string, any>;
+  mediaProductIds?: string[];
   appointmentAction?: AppointmentAction | null;
 }
 
@@ -544,6 +545,16 @@ export function extractCleanReply(rawText: string): AIResponse {
               .map((t: string) => t.trim().toLowerCase())
           : undefined;
 
+        const mediaProductIds = Array.isArray(parsed.mediaProductIds)
+          ? Array.from(
+              new Set<string>(
+                parsed.mediaProductIds
+                  .filter((id: unknown): id is string => typeof id === "string" && id.trim().length > 0)
+                  .map((id: string) => id.trim())
+              )
+            ).slice(0, 3)
+          : undefined;
+
         return {
           replyText: cleanJsonArtifacts(reply) || fallbackText,
           requestHandoff: Boolean(parsed.requestHandoff),
@@ -552,6 +563,7 @@ export function extractCleanReply(rawText: string): AIResponse {
           conversationStage: parsed.conversationStage || undefined,
           suggestedTags,
           detectedEntities: parsed.detectedEntities || undefined,
+          mediaProductIds,
           appointmentAction,
         };
       }

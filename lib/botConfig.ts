@@ -1,10 +1,13 @@
 import { getSupabaseAdmin } from "./supabase";
 
+export type BotClosingMode = "hybrid" | "autonomous" | "advisor_only";
+
 export interface BotFAQ { id: string; question: string; answer: string; }
 export interface BotConfig {
   botName: string;
   companyName: string;
   tone: string;
+  closingMode?: BotClosingMode;
   customRules: string;
   faqs: BotFAQ[];
   handoffAlertPhone?: string;
@@ -16,6 +19,7 @@ export const DEFAULT_BOT_CONFIG: BotConfig = {
   botName: "Asistente Virtual",
   companyName: "Mi Empresa",
   tone: "Profesional, amable, conciso y directo para WhatsApp.",
+  closingMode: "hybrid",
   customRules:
     "- Responde únicamente con la información oficial configurada para este negocio.\n- No inventes precios ni disponibilidad si no están definidos.",
   handoffAlertPhone: "",
@@ -68,8 +72,10 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin Markdown ni texto fuera del 
     "products": [],
     "quantity": null
   },
+  "mediaProductIds": [],
   "appointmentAction": null
 }
+- "mediaProductIds": arreglo con 0 a 3 IDs exactos (el valor dentro de [ID: ...]) de productos del catálogo que tengan la marca [FOTO DISPONIBLE], ÚNICAMENTE cuando el cliente pregunte por ese producto concreto o pida ver fotos/catálogo visual. Si no aplica o ningún producto tiene [FOTO DISPONIBLE], devuelve []. NUNCA inventes IDs ni URLs.
 - "detectedIntent": "consulta_producto" | "precio_disponibilidad" | "imagen_referencia" | "mayoreo_negociacion" | "cierre_apartado" | "agendar_cita" | "seguimiento" | "soporte" | "otro"
 - "conversationStage": "nuevo" | "interesado" | "cotizado" | "negociando" | "cerrado" | "handoff"
 - "suggestedTags": arreglo con 0 a 2 etiquetas del tablero Kanban que correspondan claramente a esta conversación, eligiendo ÚNICAMENTE entre:
@@ -171,10 +177,26 @@ export function buildDynamicSystemPrompt(
 
   const calendarBlock = availabilityContext ? `\n\n${availabilityContext}\n` : "";
 
+  const closingMode = config.closingMode || "hybrid";
+  const closingModeBlock =
+    closingMode === "autonomous"
+      ? `MODO DE CIERRE COMERCIAL ACTIVO: AUTÓNOMO (AUTOSERVICIO)
+- Puedes completar la venta o reserva directamente: comparte precios del catálogo, agenda citas en Google Calendar y entrega los datos o link de pago configurados en las reglas/FAQs.
+- Activa requestHandoff=true solo cuando el cliente envíe comprobante de pago para validación, pida hablar con un humano o presente un reclamo/caso complejo.`
+      : closingMode === "advisor_only"
+      ? `MODO DE CIERRE COMERCIAL ACTIVO: CALIFICACIÓN Y PASE A ASESOR
+- Saluda, entiende qué busca el cliente y responde dudas básicas con la información oficial.
+- Apenas el cliente pida cotización formal, precios finales o quiera comprar/contratar, activa requestHandoff=true y avisa que un asesor humano continuará para cerrarlo.`
+      : `MODO DE CIERRE COMERCIAL ACTIVO: HÍBRIDO (RECOMENDADO)
+- Califica al cliente, responde dudas con el catálogo real, cotiza precios oficiales y agenda citas directamente en Google Calendar.
+- Cuando el cliente confirme intención de compra ("lo quiero", "¿cómo pago?", "envíame los datos"), pida descuentos/mayoreo o requiera validar un pago, activa requestHandoff=true con un resumen claro para que un asesor cierre en 1 minuto.`;
+
   return `
 Eres ${config.botName || "Asistente Virtual"}, el asistente comercial y de atención de ${config.companyName || "nuestra empresa"}.
 
 ${BUSINESS_RESPONSE_RULES}
+
+${closingModeBlock}
 
 ${catalogBlock}
 ${calendarBlock}

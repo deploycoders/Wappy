@@ -38,7 +38,7 @@ export default function RootLayout({
           rel="stylesheet"
         />
       </head>
-      <body className="bg-background text-on-surface antialiased font-sans">
+      <body className="bg-background text-on-surface antialiased font-sans overflow-x-hidden">
         <ThemeProvider>
           <AuthProvider>
             <AuthShell>{children}</AuthShell>

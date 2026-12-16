@@ -218,6 +218,7 @@ export async function POST(request: NextRequest) {
           botName: "Asistente Virtual",
           companyName: tenant.name,
           tone: "Profesional, amable, conciso y directo para WhatsApp.",
+          closingMode: "hybrid",
           customRules: "- Responde únicamente con información oficial configurada en este espacio de trabajo.",
           handoffAlertPhone: "",
           followupTemplateName: "seguimiento_comercial",

@@ -8,7 +8,7 @@ import {
   analyzeImageWithGemini,
   generateHandoffSummary,
 } from "@/lib/ai";
-import { sendWhatsAppMessage, downloadWhatsAppMedia } from "@/lib/whatsapp";
+import { sendWhatsAppMessage, sendWhatsAppImage, downloadWhatsAppMedia } from "@/lib/whatsapp";
 import {
   formatMetaErrorSummary,
   resolveIncomingWhatsAppSender,
@@ -806,6 +806,44 @@ export async function POST(request: NextRequest) {
                 sender: "bot",
                 content: finalReplyText,
               });
+
+              // 5.1 Enviar fotos oficiales del catálogo si la IA las solicitó (estrictamente aisladas al tenant)
+              if (aiResult.mediaProductIds && aiResult.mediaProductIds.length > 0) {
+                try {
+                  const { data: photoProducts } = await supabase
+                    .from("tenant_catalog")
+                    .select("id, name, price, currency, image_url")
+                    .eq("tenant_id", tenantId)
+                    .eq("is_active", true)
+                    .in("id", aiResult.mediaProductIds.slice(0, 3))
+                    .not("image_url", "is", null);
+
+                  for (const prod of photoProducts || []) {
+                    const imgUrl = typeof prod.image_url === "string" ? prod.image_url.trim() : "";
+                    if (!imgUrl || !/^https?:\/\//i.test(imgUrl)) continue;
+
+                    const priceText =
+                      typeof prod.price === "number"
+                        ? `${prod.currency || "USD"} ${prod.price.toFixed(2)}`
+                        : "";
+                    const caption = priceText ? `${prod.name} — ${priceText}` : prod.name;
+
+                    const imgRes = await sendWhatsAppImage(fromPhone, imgUrl, caption, { tenantId });
+                    if (imgRes.success) {
+                      await supabase.from("messages").insert({
+                        tenant_id: tenantId,
+                        conversation_id: conversationId,
+                        sender: "bot",
+                        content: caption,
+                        media_url: imgUrl,
+                        media_type: "image",
+                      });
+                    }
+                  }
+                } catch (photoErr) {
+                  console.warn("[CatalogPhoto] Error enviando fotos de catálogo:", photoErr);
+                }
+              }
 
               // Actualizar contador mensual de cuota IA del tenant
               if (quotaEval) {

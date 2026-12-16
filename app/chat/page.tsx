@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useRef, useMemo } from "react";
+import { ChatAudioPlayer } from "@/components/ChatAudioPlayer";
 import {
   AlertCircle,
   ArrowDown,
@@ -1457,7 +1458,7 @@ export default function ChatPage() {
                           className={`flex w-full ${isOutgoing ? "justify-end" : "justify-start"}`}
                         >
                           <div
-                            className={`max-w-[88%] sm:max-w-[75%] rounded-2xl border px-3 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm leading-relaxed shadow-md break-words ${
+                            className={`max-w-[88%] sm:max-w-[75%] min-w-0 overflow-hidden rounded-2xl border px-3 py-2 sm:px-4 sm:py-2.5 text-xs sm:text-sm leading-relaxed shadow-md break-words ${
                               isAgent
                                 ? "rounded-tr-xs border-sky-400/30 bg-sky-500/20 text-sky-50 shadow-sky-950/20"
                                 : isBot
@@ -1512,14 +1513,10 @@ export default function ChatPage() {
                             )}
 
                             {message.media_url && message.media_type === "audio" && (
-                              <div className="mb-2">
-                                <audio
-                                  controls
-                                  preload="metadata"
-                                  src={message.media_url}
-                                  className="w-full max-w-[260px] h-9 rounded-lg"
-                                />
-                              </div>
+                              <ChatAudioPlayer
+                                src={message.media_url}
+                                isOutgoing={isOutgoing}
+                              />
                             )}
 
                             {message.media_url && message.media_type === "document" && (

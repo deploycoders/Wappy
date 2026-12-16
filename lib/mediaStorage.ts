@@ -56,7 +56,7 @@ export async function uploadWhatsAppMediaToStorage(params: {
   tenantId: string;
   buffer: Buffer;
   mimeType: string;
-  kind: "image" | "audio" | "document";
+  kind: "image" | "audio" | "document" | "catalog";
   mediaId?: string;
 }): Promise<string | null> {
   try {

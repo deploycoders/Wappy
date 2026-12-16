@@ -20,6 +20,8 @@ import {
   ArrowUpDown,
   X,
   FileSpreadsheet,
+  Image as ImageIcon,
+  Upload,
 } from "lucide-react";
 import { CatalogImportModal } from "@/components/CatalogImportModal";
 
@@ -37,6 +39,44 @@ interface CatalogItem {
   image_url: string | null;
   is_active: boolean;
   created_at: string;
+}
+
+async function compressImageForCatalog(file: File): Promise<File> {
+  const MAX_DIM = 1080;
+  try {
+    const dataUrl = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(String(reader.result));
+      reader.onerror = reject;
+      reader.readAsDataURL(file);
+    });
+    const img = await new Promise<HTMLImageElement>((resolve, reject) => {
+      const el = new window.Image();
+      el.onload = () => resolve(el);
+      el.onerror = reject;
+      el.src = dataUrl;
+    });
+
+    const scale = Math.min(1, MAX_DIM / Math.max(img.width, img.height));
+    const width = Math.max(1, Math.round(img.width * scale));
+    const height = Math.max(1, Math.round(img.height * scale));
+
+    const canvas = document.createElement("canvas");
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return file;
+    ctx.drawImage(img, 0, 0, width, height);
+
+    const blob = await new Promise<Blob | null>((resolve) =>
+      canvas.toBlob(resolve, "image/jpeg", 0.82)
+    );
+    if (!blob) return file;
+    const baseName = file.name.replace(/\.[^.]+$/, "") || "producto";
+    return new File([blob], `${baseName}.jpg`, { type: "image/jpeg" });
+  } catch {
+    return file;
+  }
 }
 
 export default function CatalogoPage() {
@@ -60,6 +100,8 @@ export default function CatalogoPage() {
   const [comparePrice, setComparePrice] = useState("");
   const [currency, setCurrency] = useState("USD");
   const [stockQty, setStockQty] = useState("10");
+  const [imageUrl, setImageUrl] = useState("");
+  const [uploadingImage, setUploadingImage] = useState(false);
 
   const fetchCatalog = async () => {
     if (!activeTenant?.id) return;
@@ -117,6 +159,7 @@ export default function CatalogoPage() {
     setComparePrice("");
     setCurrency("USD");
     setStockQty("10");
+    setImageUrl("");
     setErrorMsg(null);
     setShowModal(true);
   };
@@ -131,8 +174,36 @@ export default function CatalogoPage() {
     setComparePrice(item.compare_price ? item.compare_price.toString() : "");
     setCurrency(item.currency || "USD");
     setStockQty(item.stock_qty.toString());
+    setImageUrl(item.image_url || "");
     setErrorMsg(null);
     setShowModal(true);
+  };
+
+  const handleUploadImage = async (file: File | undefined) => {
+    if (!file || !activeTenant?.id) return;
+    setUploadingImage(true);
+    setErrorMsg(null);
+    try {
+      const optimized = await compressImageForCatalog(file);
+      const formData = new FormData();
+      formData.append("file", optimized);
+      const authHeaders = await tenantRequestHeaders(activeTenant.id);
+      const res = await fetch("/api/catalog/upload", {
+        method: "POST",
+        headers: authHeaders,
+        body: formData,
+      });
+      const data = await res.json();
+      if (!res.ok || !data.url) {
+        setErrorMsg(data.error || "No se pudo subir la imagen.");
+      } else {
+        setImageUrl(data.url);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || "Error subiendo la imagen.");
+    } finally {
+      setUploadingImage(false);
+    }
   };
 
   const handleSave = async (e: React.FormEvent) => {
@@ -151,6 +222,7 @@ export default function CatalogoPage() {
       compare_price: comparePrice ? parseFloat(comparePrice) : null,
       currency: currency.trim() || "USD",
       stock_qty: parseInt(stockQty, 10) || 0,
+      image_url: imageUrl.trim() || null,
     };
 
     try {
@@ -415,6 +487,18 @@ export default function CatalogoPage() {
                       </div>
                     </div>
 
+                    {/* Miniatura de foto si existe */}
+                    {item.image_url && (
+                      <div className="mb-3 overflow-hidden rounded-lg border border-surface-container-high/50 bg-background/60 aspect-[16/10]">
+                        <img
+                          src={item.image_url}
+                          alt={item.name}
+                          loading="lazy"
+                          className="h-full w-full object-cover"
+                        />
+                      </div>
+                    )}
+
                     {/* Nombre y Descripción */}
                     <h3 className="text-sm font-bold text-white group-hover:text-primary transition line-clamp-1">
                       {item.name}
@@ -602,6 +686,61 @@ export default function CatalogoPage() {
                     required
                     className="w-full bg-background border border-surface-container-high/80 rounded-xl px-3 py-2 text-xs text-white outline-none focus:border-primary font-mono uppercase"
                   />
+                </div>
+              </div>
+
+              {/* Foto del Producto */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-slate-300 block">
+                  Foto del Producto (el bot la enviará por WhatsApp)
+                </label>
+                <div className="flex items-center gap-3">
+                  {imageUrl ? (
+                    <div className="relative size-16 rounded-xl overflow-hidden border border-surface-container-high bg-background shrink-0">
+                      <img
+                        src={imageUrl}
+                        alt="Vista previa"
+                        className="h-full w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setImageUrl("")}
+                        title="Quitar foto"
+                        className="absolute top-0.5 right-0.5 size-5 rounded-full bg-black/75 text-white grid place-items-center hover:bg-rose-500 transition"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="size-16 rounded-xl border border-dashed border-surface-container-high bg-background/60 grid place-items-center text-slate-500 shrink-0">
+                      <ImageIcon className="w-5 h-5" />
+                    </div>
+                  )}
+
+                  <div className="flex-1 space-y-1.5 min-w-0">
+                    <label className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-primary/30 bg-primary/10 text-primary hover:bg-primary/20 text-xs font-semibold transition cursor-pointer">
+                      {uploadingImage ? (
+                        <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      <span>{uploadingImage ? "Comprimiendo y subiendo..." : "Subir foto"}</span>
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp"
+                        className="hidden"
+                        disabled={uploadingImage}
+                        onChange={(e) => handleUploadImage(e.target.files?.[0])}
+                      />
+                    </label>
+                    <input
+                      type="url"
+                      value={imageUrl}
+                      onChange={(e) => setImageUrl(e.target.value)}
+                      placeholder="O pega una URL pública (https://...)"
+                      className="w-full bg-background border border-surface-container-high/80 rounded-lg px-2.5 py-1.5 text-[11px] text-white outline-none focus:border-primary font-mono"
+                    />
+                  </div>
                 </div>
               </div>
 

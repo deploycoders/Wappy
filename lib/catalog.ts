@@ -148,12 +148,13 @@ export function formatCatalogForPrompt(items: CatalogItem[]): string {
         : `EN STOCK (${item.stock_qty} disp.)`;
 
     const skuPart = item.sku ? `[SKU: ${item.sku}]` : "";
+    const photoPart = item.image_url ? " [FOTO DISPONIBLE]" : "";
     const comparePart =
       item.compare_price && item.compare_price > item.price
         ? ` (Antes: ${item.currency} ${item.compare_price})`
         : "";
 
-    return `${idx + 1}. ${skuPart} ${item.name} - ${item.currency} ${item.price.toFixed(2)}${comparePart} | Estado: ${stockDesc} | Categoría: ${item.category}${
+    return `${idx + 1}. [ID: ${item.id}] ${skuPart} ${item.name} - ${item.currency} ${item.price.toFixed(2)}${comparePart} | Estado: ${stockDesc} | Categoría: ${item.category}${photoPart}${
       item.description ? ` | Descripción: ${item.description}` : ""
     }`;
   });
