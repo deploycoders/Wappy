@@ -188,9 +188,14 @@ export default function CatalogoPage() {
       const formData = new FormData();
       formData.append("file", optimized);
       const authHeaders = await tenantRequestHeaders(activeTenant.id);
+      // Quitar Content-Type para que el navegador genere multipart/form-data con su boundary
+      const uploadHeaders: Record<string, string> = {};
+      for (const [k, v] of Object.entries(authHeaders)) {
+        if (k.toLowerCase() !== "content-type") uploadHeaders[k] = v;
+      }
       const res = await fetch("/api/catalog/upload", {
         method: "POST",
-        headers: authHeaders,
+        headers: uploadHeaders,
         body: formData,
       });
       const data = await res.json();
