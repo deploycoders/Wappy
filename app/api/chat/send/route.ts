@@ -106,7 +106,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const allowedTypes = ["text", "image", "document", "template"];
+    const allowedTypes = ["text", "image", "document", "audio", "template"];
     if (!allowedTypes.includes(type)) {
       return NextResponse.json(
         { error: `Tipo de mensaje inválido: ${type}. Permitidos: ${allowedTypes.join(", ")}` },
