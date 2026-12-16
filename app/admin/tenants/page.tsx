@@ -28,6 +28,7 @@ import { tenantRequestHeaders } from "@/lib/tenantClient";
 import { PLAN_DEFAULTS, PlanTier, getSubscriptionBadge } from "@/lib/planQuota";
 import { formatCompactTokens } from "@/lib/aiUsage";
 import { AdminPlanCalculator } from "@/components/AdminPlanCalculator";
+import { WhatsAppHealthBadge } from "@/components/WhatsAppHealthBadge";
 
 interface EnrichedTenant {
   id: string;
@@ -543,11 +544,14 @@ export default function TenantsMasterPage() {
                       {/* Canal WhatsApp */}
                       <td className="py-3.5 px-4">
                         {t.whatsapp ? (
-                          <div className="flex items-center gap-1.5">
-                            <span className="size-2 rounded-full bg-emerald-400 animate-pulse"></span>
-                            <span className="text-xs text-slate-200 font-mono truncate max-w-[140px]" title={t.whatsapp.phoneNumberId}>
-                              {t.whatsapp.phoneNumberId}
-                            </span>
+                          <div className="space-y-1">
+                            <div className="flex items-center gap-1.5">
+                              <span className="size-2 rounded-full bg-emerald-400 animate-pulse"></span>
+                              <span className="text-xs text-slate-200 font-mono truncate max-w-[140px]" title={t.whatsapp.phoneNumberId}>
+                                {t.whatsapp.phoneNumberId}
+                              </span>
+                            </div>
+                            <WhatsAppHealthBadge tenantId={t.id} compact />
                           </div>
                         ) : (
                           <span className="text-[11px] text-slate-500 italic">Sin canal configurado</span>

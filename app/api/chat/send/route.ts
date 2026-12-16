@@ -10,6 +10,7 @@ import {
   sendWhatsAppMessage,
   sendWhatsAppImage,
   sendWhatsAppDocument,
+  sendWhatsAppAudio,
   sendWhatsAppTemplate,
 } from "@/lib/whatsapp";
 import { cancelPendingDebounce } from "@/lib/debounce";
@@ -181,6 +182,9 @@ export async function POST(request: NextRequest) {
       savedContent = text
         ? `📄 [Documento ${filename || "PDF"}]: ${text}\n${mediaUrl}`
         : `📄 [Documento ${filename || "PDF"}]: ${mediaUrl}`;
+    } else if (type === "audio" && mediaUrl) {
+      waResult = await sendWhatsAppAudio(phone, mediaUrl, sendOpts);
+      savedContent = text?.trim() || "Nota de voz enviada";
     } else {
       waResult = await sendWhatsAppMessage(phone, text, sendOpts);
       savedContent = text;

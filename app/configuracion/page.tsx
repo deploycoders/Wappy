@@ -30,6 +30,7 @@ import { useAuth } from "@/context/AuthContext";
 import { BotConfig, BotFAQ, DEFAULT_BOT_CONFIG } from "@/lib/botConfig";
 import { tenantRequestHeaders } from "@/lib/tenantClient";
 import { MetaEmbeddedSignupCard } from "@/components/MetaEmbeddedSignupCard";
+import { WhatsAppHealthBadge } from "@/components/WhatsAppHealthBadge";
 
 export default function ConfiguracionPage() {
   const { user, activeTenant } = useAuth();
@@ -618,6 +619,8 @@ export default function ConfiguracionPage() {
             }
           }}
         />
+
+        <WhatsAppHealthBadge tenantId={activeTenant?.id} />
 
         <div className="border-t border-line/60 pt-3">
           <button

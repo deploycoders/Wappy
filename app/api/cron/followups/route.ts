@@ -197,8 +197,84 @@ async function handleCronTasks(request: NextRequest) {
           reminderResults.push({
             appointmentId: appt.id,
             phone: appt.patient_phone,
+            window: "24h",
             status: "failed",
             error: sendRes.error,
+          });
+        }
+      }
+
+      // 2A-bis. Recordatorio final 2 horas antes (evita ausencias de último minuto, sin duplicados)
+      const twoHoursEndIso = new Date(Date.now() + 2 * 60 * 60 * 1000).toISOString();
+      const fifteenMinIso = new Date(Date.now() + 15 * 60 * 1000).toISOString();
+
+      const { data: imminentAppts } = await supabase
+        .from("tenant_appointments")
+        .select("*")
+        .eq("tenant_id", cal.tenant_id)
+        .in("status", ["scheduled", "confirmed", "rescheduled"])
+        .gt("start_at", fifteenMinIso)
+        .lte("start_at", twoHoursEndIso)
+        .limit(20);
+
+      for (const appt of imminentAppts || []) {
+        const existingNotes = String(appt.notes || "");
+        if (existingNotes.includes("[REMINDER_2H_SENT]")) continue;
+
+        let within24h = false;
+        if (appt.conversation_id) {
+          const { data: conv } = await supabase
+            .from("conversations")
+            .select("last_customer_message_at, last_message_at")
+            .eq("id", appt.conversation_id)
+            .maybeSingle();
+          within24h = isWithin24Hours(conv?.last_customer_message_at || conv?.last_message_at);
+        }
+
+        const time12h = formatLocalDateTimeSpanish(appt.start_at, tz);
+        let sendRes: { success: boolean; error?: any };
+        let savedText = "";
+
+        if (within24h) {
+          savedText =
+            `🔔 *Tu cita es en menos de 2 horas*\n` +
+            `Hola ${appt.patient_name}, te esperamos hoy a las *${time12h}* con ${cal.specialist_name || "nuestro equipo"}.\n` +
+            (appt.meet_link ? `📹 Enlace: ${appt.meet_link}\n` : "") +
+            (cal.location_address ? `📍 Dirección: ${cal.location_address}\n` : "") +
+            `\nSi tienes algún imprevisto, avísanos por aquí.`;
+          sendRes = await sendWhatsAppMessage(appt.patient_phone, savedText, {
+            tenantId: cal.tenant_id,
+          });
+        } else {
+          const tplName = cal.reminder_template_name || "recordatorio_cita";
+          savedText = `🔔 [Recordatorio 2h antes enviado con Plantilla: ${tplName}] (Hoy ${time12h})`;
+          sendRes = await sendWhatsAppTemplate(appt.patient_phone, tplName, "es", [], {
+            tenantId: cal.tenant_id,
+          });
+        }
+
+        if (sendRes.success) {
+          const updatedNotes = existingNotes
+            ? `${existingNotes}\n[REMINDER_2H_SENT]`
+            : "[REMINDER_2H_SENT]";
+          await supabase
+            .from("tenant_appointments")
+            .update({ notes: updatedNotes })
+            .eq("id", appt.id);
+
+          if (appt.conversation_id) {
+            await supabase.from("messages").insert({
+              tenant_id: cal.tenant_id,
+              conversation_id: appt.conversation_id,
+              sender: "bot",
+              content: savedText,
+            });
+          }
+          reminderResults.push({
+            appointmentId: appt.id,
+            phone: appt.patient_phone,
+            window: "2h",
+            status: "sent",
           });
         }
       }

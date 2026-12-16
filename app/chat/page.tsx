@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useRef, useMemo } from "react";
 import { ChatAudioPlayer } from "@/components/ChatAudioPlayer";
+import { VoiceRecorderButton } from "@/components/VoiceRecorderButton";
 import {
   AlertCircle,
   ArrowDown,
@@ -1702,19 +1703,57 @@ export default function ChatPage() {
                     />
                   </div>
 
-                  {/* Botón Enviar */}
-                  <button
-                    type="submit"
-                    disabled={!inputText.trim() || sending}
-                    className="grid size-9 sm:size-10 shrink-0 place-items-center rounded-xl bg-signal font-semibold text-ink shadow-glow transition hover:bg-emerald-300 active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
-                    aria-label="Enviar mensaje"
-                  >
-                    {sending ? (
-                      <div className="size-4 animate-spin rounded-full border-2 border-ink border-t-transparent" />
-                    ) : (
-                      <Send className="size-4" />
-                    )}
-                  </button>
+                  {/* Botón de Nota de Voz (cuando no hay texto escrito) o Botón Enviar */}
+                  {!inputText.trim() ? (
+                    <VoiceRecorderButton
+                      tenantId={activeTenant?.id}
+                      disabled={sending || !activeConversation}
+                      onAudioUploaded={async (audioUrl) => {
+                        if (!activeConversation || !activeTenant?.id) return;
+                        setSending(true);
+                        try {
+                          const headers = await tenantRequestHeaders(activeTenant.id);
+                          const res = await fetch("/api/chat/send", {
+                            method: "POST",
+                            headers,
+                            body: JSON.stringify({
+                              conversationId: activeConversation.id,
+                              type: "audio",
+                              mediaUrl: audioUrl,
+                              text: "Nota de voz enviada",
+                              agentId: user?.id,
+                              agentName: user?.name || "Asesor",
+                            }),
+                          });
+                          const data = await res.json();
+                          if (res.ok && data.message) {
+                            setMessages((prev) =>
+                              prev.some((m) => m.id === data.message.id)
+                                ? prev
+                                : [...prev, data.message]
+                            );
+                          } else if (data.error) {
+                            alert(data.error);
+                          }
+                        } finally {
+                          setSending(false);
+                        }
+                      }}
+                    />
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={!inputText.trim() || sending}
+                      className="grid size-9 sm:size-10 shrink-0 place-items-center rounded-xl bg-signal font-semibold text-ink shadow-glow transition hover:bg-emerald-300 active:scale-95 disabled:opacity-40 disabled:pointer-events-none"
+                      aria-label="Enviar mensaje"
+                    >
+                      {sending ? (
+                        <div className="size-4 animate-spin rounded-full border-2 border-ink border-t-transparent" />
+                      ) : (
+                        <Send className="size-4" />
+                      )}
+                    </button>
+                  )}
                 </form>
 
                 {/* Modal para Enviar Archivo Multimedia */}

@@ -11,6 +11,7 @@ import { BottomNav } from "@/components/BottomNav";
 import { GlobalNotifications } from "@/components/GlobalNotifications";
 import { NotificationHistoryDrawer } from "@/components/NotificationHistoryDrawer";
 import { WappyLogo } from "@/components/WappyLogo";
+import { TenantAlertBanner } from "@/components/TenantAlertBanner";
 import {
   getUnreadNotificationCount,
   NOTIFICATIONS_UPDATED_EVENT,
@@ -318,6 +319,7 @@ export function AuthShell({ children }: { children: React.ReactNode }) {
                 : "pt-0 md:pt-14 pb-20 md:pb-8 min-h-screen"
             }`}
           >
+            {!isChatPage && <TenantAlertBanner tenantId={activeTenant?.id} />}
             {children}
           </main>
         </div>

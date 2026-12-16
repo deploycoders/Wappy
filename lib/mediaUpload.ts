@@ -2,9 +2,18 @@ export const MAX_UPLOAD_BYTES = 10 * 1024 * 1024; // 10 MB
 
 const IMAGE_MIMES = new Set(["image/jpeg", "image/jpg", "image/png", "image/webp"]);
 const DOCUMENT_MIMES = new Set(["application/pdf"]);
+const AUDIO_MIMES = new Set([
+  "audio/ogg",
+  "audio/opus",
+  "audio/webm",
+  "audio/mp4",
+  "audio/mpeg",
+  "audio/aac",
+  "audio/wav",
+]);
 
 export type ChatMediaValidationResult =
-  | { valid: true; mediaType: "image" | "document"; safeName: string }
+  | { valid: true; mediaType: "image" | "document" | "audio"; safeName: string }
   | { valid: false; error: string };
 
 export function sanitizeUploadFilename(name: string): string {
@@ -30,7 +39,7 @@ export function validateChatMediaFile(meta: {
     return { valid: false, error: "El archivo supera el límite máximo de 10 MB." };
   }
 
-  const mime = (meta.type || "").toLowerCase().trim();
+  const mime = (meta.type || "").split(";")[0].toLowerCase().trim();
   if (IMAGE_MIMES.has(mime)) {
     return {
       valid: true,
@@ -47,8 +56,16 @@ export function validateChatMediaFile(meta: {
     };
   }
 
+  if (AUDIO_MIMES.has(mime)) {
+    return {
+      valid: true,
+      mediaType: "audio",
+      safeName: sanitizeUploadFilename(meta.name || "nota-de-voz.ogg"),
+    };
+  }
+
   return {
     valid: false,
-    error: "Formato no permitido. Solo se aceptan imágenes (JPG, PNG, WEBP) y documentos PDF.",
+    error: "Formato no permitido. Solo se aceptan imágenes (JPG, PNG, WEBP), PDF o audio.",
   };
 }

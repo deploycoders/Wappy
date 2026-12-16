@@ -179,6 +179,60 @@ export async function sendWhatsAppMessage(
 }
 
 /**
+ * Envía una nota de voz / audio a través de WhatsApp Cloud API
+ */
+export async function sendWhatsAppAudio(
+  toPhone: string,
+  audioUrl: string,
+  options?: WhatsAppSendOptions
+) {
+  const creds = await resolveCredentials(options);
+  if (!creds) {
+    return { success: false, error: "Credenciales de WhatsApp no configuradas" };
+  }
+
+  const { phoneNumberId, accessToken } = creds;
+  const recipientPayload = buildWhatsAppRecipientPayload(toPhone);
+  if (!recipientPayload) {
+    return { success: false, error: `Destinatario de WhatsApp inválido (${toPhone})` };
+  }
+
+  try {
+    const response = await fetch(`https://graph.facebook.com/v22.0/${phoneNumberId}/messages`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${accessToken}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        ...recipientPayload,
+        type: "audio",
+        audio: {
+          link: audioUrl,
+        },
+      }),
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      const errorCode = data?.error?.code;
+      return {
+        success: false,
+        error: data?.error || data,
+        isWindowError: errorCode === 131047 || errorCode === 131026,
+      };
+    }
+
+    return { success: true, messageId: data.messages?.[0]?.id };
+  } catch (error) {
+    console.error("Excepción enviando audio WhatsApp:", error);
+    return { success: false, error };
+  }
+}
+
+/**
  * Envía una imagen a través de WhatsApp Cloud API
  */
 export async function sendWhatsAppImage(
