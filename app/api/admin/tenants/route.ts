@@ -1,6 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase";
 import { isSuperAdminUser } from "@/lib/tenant";
+import {
+  AI_USAGE_SETTINGS_KEY,
+  TenantAiUsageMetrics,
+  estimateGeminiCostUsd,
+  getCurrentMonthKey,
+  getStartOfMonthIso,
+} from "@/lib/aiUsage";
 
 async function verifySuperAdmin(request: NextRequest) {
   const authorization = request.headers.get("authorization");
@@ -45,37 +52,82 @@ export async function GET(request: NextRequest) {
     const { data: authUsersData } = await admin.auth.admin.listUsers();
     const authUsersMap = new Map((authUsersData?.users || []).map((u) => [u.id, u]));
 
-    // 3. Enriquecer cada tenant con métricas, canal y owner
+    const startOfMonthIso = getStartOfMonthIso();
+    const currentMonthKey = getCurrentMonthKey();
+
+    // 3. Enriquecer cada tenant con métricas, canal, uso de IA y owner
     const enrichedTenants = await Promise.all(
       (tenants || []).map(async (t) => {
-        // Conteo de miembros
-        const { count: memberCount } = await admin
-          .from("organization_members")
-          .select("*", { count: "exact", head: true })
-          .eq("tenant_id", t.id);
+        const [
+          { count: memberCount },
+          { count: convCount },
+          { count: botMessagesTotal },
+          { count: humanMessagesTotal },
+          { count: botMessagesMonth },
+          { count: humanMessagesMonth },
+          { data: usageRow },
+          { data: channel },
+          { data: ownerMember },
+        ] = await Promise.all([
+          admin
+            .from("organization_members")
+            .select("*", { count: "exact", head: true })
+            .eq("tenant_id", t.id),
+          admin
+            .from("conversations")
+            .select("*", { count: "exact", head: true })
+            .eq("tenant_id", t.id),
+          admin
+            .from("messages")
+            .select("*", { count: "exact", head: true })
+            .eq("tenant_id", t.id)
+            .eq("sender", "bot"),
+          admin
+            .from("messages")
+            .select("*", { count: "exact", head: true })
+            .eq("tenant_id", t.id)
+            .eq("sender", "agent"),
+          admin
+            .from("messages")
+            .select("*", { count: "exact", head: true })
+            .eq("tenant_id", t.id)
+            .eq("sender", "bot")
+            .gte("created_at", startOfMonthIso),
+          admin
+            .from("messages")
+            .select("*", { count: "exact", head: true })
+            .eq("tenant_id", t.id)
+            .eq("sender", "agent")
+            .gte("created_at", startOfMonthIso),
+          admin
+            .from("tenant_bot_settings")
+            .select("value")
+            .eq("tenant_id", t.id)
+            .eq("key", AI_USAGE_SETTINGS_KEY)
+            .maybeSingle(),
+          admin
+            .from("tenant_channels")
+            .select("id, external_id, display_name, is_active, access_token")
+            .eq("tenant_id", t.id)
+            .eq("provider", "whatsapp")
+            .maybeSingle(),
+          admin
+            .from("organization_members")
+            .select("user_id, role")
+            .eq("tenant_id", t.id)
+            .eq("role", "owner")
+            .limit(1)
+            .maybeSingle(),
+        ]);
 
-        // Conteo de conversaciones
-        const { count: convCount } = await admin
-          .from("conversations")
-          .select("*", { count: "exact", head: true })
-          .eq("tenant_id", t.id);
-
-        // Canal de WhatsApp
-        const { data: channel } = await admin
-          .from("tenant_channels")
-          .select("id, external_id, display_name, is_active, access_token")
-          .eq("tenant_id", t.id)
-          .eq("provider", "whatsapp")
-          .maybeSingle();
-
-        // Propietario / Owner
-        const { data: ownerMember } = await admin
-          .from("organization_members")
-          .select("user_id, role")
-          .eq("tenant_id", t.id)
-          .eq("role", "owner")
-          .limit(1)
-          .maybeSingle();
+        const rawUsage = (usageRow?.value || {}) as Partial<TenantAiUsageMetrics>;
+        const sameMonth = rawUsage.monthKey === currentMonthKey;
+        const monthlyPromptTokens = sameMonth ? Number(rawUsage.monthlyPromptTokens) || 0 : 0;
+        const monthlyOutputTokens = sameMonth ? Number(rawUsage.monthlyOutputTokens) || 0 : 0;
+        const monthlyTotalTokens = sameMonth ? Number(rawUsage.monthlyTotalTokens) || 0 : 0;
+        const totalPromptTokens = Number(rawUsage.totalPromptTokens) || 0;
+        const totalOutputTokens = Number(rawUsage.totalOutputTokens) || 0;
+        const totalTokens = Number(rawUsage.totalTokens) || 0;
 
         const ownerUser = ownerMember ? authUsersMap.get(ownerMember.user_id) : null;
         const ownerMeta = ownerUser?.user_metadata || {};
@@ -93,6 +145,20 @@ export async function GET(request: NextRequest) {
           aiQuotaResetAt: (t as any).ai_quota_reset_at || null,
           memberCount: memberCount || 0,
           conversationCount: convCount || 0,
+          messageStats: {
+            botTotal: botMessagesTotal || 0,
+            humanTotal: humanMessagesTotal || 0,
+            botMonth: botMessagesMonth || 0,
+            humanMonth: humanMessagesMonth || 0,
+          },
+          tokenUsage: {
+            monthlyTotalTokens,
+            monthlyPromptTokens,
+            monthlyOutputTokens,
+            totalTokens,
+            estimatedMonthlyCostUsd: estimateGeminiCostUsd(monthlyPromptTokens, monthlyOutputTokens),
+            estimatedTotalCostUsd: estimateGeminiCostUsd(totalPromptTokens, totalOutputTokens),
+          },
           owner: {
             userId: ownerMember?.user_id || null,
             email: ownerUser?.email || "Sin asignar",

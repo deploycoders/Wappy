@@ -1,5 +1,6 @@
 import { GoogleGenAI } from "@google/genai";
 import { getActiveBotConfig, buildDynamicSystemPrompt } from "./botConfig";
+import { recordTenantTokenUsage } from "./aiUsage";
 
 export function isGeminiKeyConfigured(): boolean {
   const key = process.env.GEMINI_API_KEY;
@@ -99,6 +100,14 @@ async function callGeminiWithFallback(
         15000
       );
       console.log(`✅ Éxito con modelo: ${model}`);
+      if (tenantId && response.usageMetadata) {
+        void recordTenantTokenUsage(tenantId, {
+          promptTokens: response.usageMetadata.promptTokenCount,
+          outputTokens: response.usageMetadata.candidatesTokenCount,
+          totalTokens: response.usageMetadata.totalTokenCount,
+          model,
+        });
+      }
       return response.text || "{}";
     } catch (err: any) {
       const status = err?.status ?? err?.error?.code;

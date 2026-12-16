@@ -4,8 +4,10 @@ import { useEffect, useState, useMemo } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
+  Bot,
   Building2,
   CheckCircle2,
+  Cpu,
   ExternalLink,
   MessageSquare,
   PauseCircle,
@@ -16,6 +18,7 @@ import {
   Search,
   Shield,
   ShieldAlert,
+  UserRound,
   Users,
   X,
   Zap,
@@ -23,6 +26,7 @@ import {
 import { useAuth } from "@/context/AuthContext";
 import { tenantRequestHeaders } from "@/lib/tenantClient";
 import { PLAN_DEFAULTS, PlanTier, getSubscriptionBadge } from "@/lib/planQuota";
+import { formatCompactTokens } from "@/lib/aiUsage";
 
 interface EnrichedTenant {
   id: string;
@@ -36,6 +40,20 @@ interface EnrichedTenant {
   monthlyAiUsed: number;
   memberCount: number;
   conversationCount: number;
+  messageStats?: {
+    botTotal: number;
+    humanTotal: number;
+    botMonth: number;
+    humanMonth: number;
+  };
+  tokenUsage?: {
+    monthlyTotalTokens: number;
+    monthlyPromptTokens: number;
+    monthlyOutputTokens: number;
+    totalTokens: number;
+    estimatedMonthlyCostUsd: number;
+    estimatedTotalCostUsd: number;
+  };
   owner: {
     userId: string | null;
     email: string;
@@ -253,6 +271,16 @@ export default function TenantsMasterPage() {
   const suspendedCount = totalTenants - activeCount;
   const totalConvs = tenants.reduce((acc, t) => acc + t.conversationCount, 0);
   const waConnectedCount = tenants.filter((t) => t.whatsapp?.phoneNumberId).length;
+  const totalBotMonth = tenants.reduce((acc, t) => acc + (t.messageStats?.botMonth || 0), 0);
+  const totalHumanMonth = tenants.reduce((acc, t) => acc + (t.messageStats?.humanMonth || 0), 0);
+  const totalMonthlyTokens = tenants.reduce(
+    (acc, t) => acc + (t.tokenUsage?.monthlyTotalTokens || 0),
+    0
+  );
+  const totalMonthlyCostUsd = tenants.reduce(
+    (acc, t) => acc + (t.tokenUsage?.estimatedMonthlyCostUsd || 0),
+    0
+  );
 
   if (!isSuperAdmin) {
     return (
@@ -325,7 +353,7 @@ export default function TenantsMasterPage() {
       </header>
 
       {/* Tarjetas de Métricas Globales de Plataforma */}
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
         <div className="rounded-xl border border-line bg-panel/70 p-4 space-y-1">
           <div className="flex items-center justify-between text-slate-400">
             <span className="text-xs font-semibold">Total Clientes</span>
@@ -355,11 +383,39 @@ export default function TenantsMasterPage() {
 
         <div className="rounded-xl border border-line bg-panel/70 p-4 space-y-1">
           <div className="flex items-center justify-between text-amber-400">
-            <span className="text-xs font-semibold">Total Conversaciones</span>
+            <span className="text-xs font-semibold">Conversaciones</span>
             <MessageSquare className="size-4 text-amber-400" />
           </div>
           <p className="text-2xl font-bold text-amber-300">{totalConvs}</p>
           <p className="text-[11px] text-slate-400">Leads en la plataforma</p>
+        </div>
+
+        <div className="rounded-xl border border-line bg-panel/70 p-4 space-y-1">
+          <div className="flex items-center justify-between text-primary">
+            <span className="text-xs font-semibold">Bot vs Humano (Mes)</span>
+            <Bot className="size-4 text-primary" />
+          </div>
+          <p className="text-2xl font-bold text-white">
+            {totalBotMonth} <span className="text-sm font-medium text-sky-400">/ {totalHumanMonth}</span>
+          </p>
+          <p className="text-[11px] text-slate-400">
+            {totalBotMonth + totalHumanMonth > 0
+              ? `${Math.round((totalBotMonth / (totalBotMonth + totalHumanMonth)) * 100)}% automatizado`
+              : "Sin respuestas este mes"}
+          </p>
+        </div>
+
+        <div className="rounded-xl border border-line bg-panel/70 p-4 space-y-1">
+          <div className="flex items-center justify-between text-violet-400">
+            <span className="text-xs font-semibold">Tokens IA (Mes)</span>
+            <Cpu className="size-4 text-violet-400" />
+          </div>
+          <p className="text-2xl font-bold text-violet-300 font-mono">
+            {formatCompactTokens(totalMonthlyTokens)}
+          </p>
+          <p className="text-[11px] text-slate-400 font-mono">
+            Est. ~${totalMonthlyCostUsd.toFixed(3)} USD
+          </p>
         </div>
       </div>
 
@@ -423,6 +479,8 @@ export default function TenantsMasterPage() {
                 <th className="py-3 px-4">Dueño (Owner)</th>
                 <th className="py-3 px-4">Canal WhatsApp</th>
                 <th className="py-3 px-4">Plan y Cuota IA</th>
+                <th className="py-3 px-4">Bot / Humano</th>
+                <th className="py-3 px-4">Tokens IA</th>
                 <th className="py-3 px-4 text-center">Equipo</th>
                 <th className="py-3 px-4 text-center">Chats</th>
                 <th className="py-3 px-4">Estado</th>
@@ -432,14 +490,14 @@ export default function TenantsMasterPage() {
             <tbody className="divide-y divide-line/60">
               {loading ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={10} className="py-12 text-center text-slate-400">
                     <RefreshCw className="size-6 animate-spin mx-auto mb-2 text-primary" />
                     <span>Cargando organizaciones de la plataforma...</span>
                   </td>
                 </tr>
               ) : filteredTenants.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-12 text-center text-slate-400">
+                  <td colSpan={10} className="py-12 text-center text-slate-400">
                     <Building2 className="size-8 mx-auto mb-2 text-slate-600" />
                     <p className="font-semibold text-white">No se encontraron organizaciones</p>
                     <p className="text-xs text-slate-500 mt-1">
@@ -535,6 +593,53 @@ export default function TenantsMasterPage() {
                                 {t.monthlyAiUsed} / {t.monthlyAiLimit} IA mes
                               </p>
                             </button>
+                          );
+                        })()}
+                      </td>
+
+                      {/* Mensajes Bot vs Humano */}
+                      <td className="py-3.5 px-4">
+                        {(() => {
+                          const botM = t.messageStats?.botMonth || 0;
+                          const humM = t.messageStats?.humanMonth || 0;
+                          const botT = t.messageStats?.botTotal || 0;
+                          const humT = t.messageStats?.humanTotal || 0;
+                          return (
+                            <div className="space-y-0.5 min-w-[110px]">
+                              <div className="flex items-center gap-2 text-[11px] font-semibold">
+                                <span className="inline-flex items-center gap-1 text-emerald-400" title="Respuestas del Bot este mes">
+                                  <Bot className="size-3" />
+                                  {botM}
+                                </span>
+                                <span className="text-slate-600">/</span>
+                                <span className="inline-flex items-center gap-1 text-sky-400" title="Respuestas humanas este mes">
+                                  <UserRound className="size-3" />
+                                  {humM}
+                                </span>
+                              </div>
+                              <p className="text-[10px] text-slate-400 font-mono">
+                                Total: {botT} IA · {humT} hum
+                              </p>
+                            </div>
+                          );
+                        })()}
+                      </td>
+
+                      {/* Tokens IA */}
+                      <td className="py-3.5 px-4">
+                        {(() => {
+                          const mTok = t.tokenUsage?.monthlyTotalTokens || 0;
+                          const tTok = t.tokenUsage?.totalTokens || 0;
+                          const mCost = t.tokenUsage?.estimatedMonthlyCostUsd || 0;
+                          return (
+                            <div className="space-y-0.5 min-w-[105px]">
+                              <p className="text-xs font-bold font-mono text-violet-300">
+                                {formatCompactTokens(mTok)} <span className="text-[10px] font-normal text-slate-400">mes</span>
+                              </p>
+                              <p className="text-[10px] text-slate-400 font-mono">
+                                Total: {formatCompactTokens(tTok)} · ~${mCost.toFixed(3)}
+                              </p>
+                            </div>
                           );
                         })()}
                       </td>
