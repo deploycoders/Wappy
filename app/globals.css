@@ -5,24 +5,24 @@
 /* ── MODO CLARO (Por defecto en :root) ──────────────────────────────────────── */
 :root {
   color-scheme: light;
-  --c-bg: 247 247 248;            /* #F7F7F8 fondo principal limpio */
+  --c-bg: 241 241 241;            /* #F1F1F1 fondo principal oficial Wappy */
   --c-sidebar: 255 255 255;       /* #FFFFFF barra lateral */
   --c-panel: 255 255 255;         /* #FFFFFF tarjetas/paneles */
   --c-elevated: 244 244 245;      /* #F4F4F5 controles / superficies secundarias */
-  --c-hover: 235 235 239;         /* #EBEBEF hover sutil */
-  --c-border: 228 228 231;        /* #E4E4E7 bordes sutiles */
-  --c-border-strong: 212 212 216; /* #D4D4D8 bordes inputs */
+  --c-hover: 233 233 236;         /* #E9E9EC hover sutil */
+  --c-border: 224 224 227;        /* #E0E0E3 bordes sutiles */
+  --c-border-strong: 208 208 212; /* #D0D0D4 bordes inputs */
 
-  --c-text: 24 24 27;             /* #18181B texto principal */
+  --c-text: 27 27 27;             /* #1B1B1B texto principal oficial Wappy */
   --c-text-secondary: 82 82 91;   /* #52525B texto secundario */
   --c-text-muted: 113 113 122;    /* #71717A texto atenuado */
 
-  --c-accent: 5 150 105;          /* #059669 esmeralda profundo accesible en claro */
+  --c-accent: 5 150 105;          /* #059669 esmeralda accesible en claro */
   --c-accent-hover: 4 120 87;     /* #047857 hover esmeralda */
   --c-accent-fg: 255 255 255;     /* #FFFFFF texto sobre acento */
 
-  --c-active-nav-bg: 24 24 27;    /* #18181B ítem activo en sidebar claro */
-  --c-active-nav-fg: 250 250 250; /* #FAFAFA texto ítem activo */
+  --c-active-nav-bg: 27 27 27;    /* #1B1B1B ítem activo en sidebar claro */
+  --c-active-nav-fg: 241 241 241; /* #F1F1F1 texto ítem activo */
 
   --c-amber: 217 119 6;           /* #D97706 ámbar accesible en claro */
   --c-error: 220 38 38;           /* #DC2626 rojo tenue accesible */
@@ -32,24 +32,24 @@
 /* ── MODO OSCURO GRAFITO CÁLIDO (.dark) ─────────────────────────────────────── */
 .dark {
   color-scheme: dark;
-  --c-bg: 23 23 25;               /* #171719 fondo principal grafito */
-  --c-sidebar: 18 18 20;          /* #121214 barra lateral */
-  --c-panel: 30 30 33;            /* #1E1E21 paneles */
-  --c-elevated: 35 35 38;         /* #232326 controles elevados */
-  --c-hover: 44 44 48;            /* #2C2C30 hover sutil */
-  --c-border: 46 46 50;           /* #2E2E32 bordes sutiles */
-  --c-border-strong: 52 52 56;    /* #343438 bordes inputs */
+  --c-bg: 27 27 27;               /* #1B1B1B fondo principal oficial Wappy */
+  --c-sidebar: 20 20 20;          /* #141414 barra lateral */
+  --c-panel: 34 34 34;            /* #222222 paneles */
+  --c-elevated: 40 40 40;         /* #282828 controles elevados */
+  --c-hover: 48 48 48;            /* #303030 hover sutil */
+  --c-border: 50 50 50;           /* #323232 bordes sutiles */
+  --c-border-strong: 60 60 60;    /* #3C3C3C bordes inputs */
 
-  --c-text: 244 244 245;          /* #F4F4F5 texto principal */
+  --c-text: 241 241 241;          /* #F1F1F1 texto principal oficial Wappy */
   --c-text-secondary: 161 161 170;/* #A1A1AA texto secundario */
   --c-text-muted: 113 113 122;    /* #71717A texto atenuado */
 
-  --c-accent: 52 211 153;         /* #34D399 verde esmeralda */
+  --c-accent: 52 211 153;         /* #34D399 verde esmeralda oficial Wappy */
   --c-accent-hover: 45 212 168;   /* #2DD4A8 hover esmeralda */
-  --c-accent-fg: 9 25 18;         /* #091912 texto sobre acento */
+  --c-accent-fg: 15 27 22;        /* #0F1B16 texto sobre acento */
 
-  --c-active-nav-bg: 244 244 245; /* #F4F4F5 ítem activo alto contraste */
-  --c-active-nav-fg: 23 23 25;    /* #171719 texto ítem activo */
+  --c-active-nav-bg: 241 241 241; /* #F1F1F1 ítem activo alto contraste */
+  --c-active-nav-fg: 27 27 27;    /* #1B1B1B texto ítem activo */
 
   --c-amber: 251 191 36;          /* #FBBF24 ámbar suave */
   --c-error: 248 113 113;         /* #F87171 rojo tenue */
