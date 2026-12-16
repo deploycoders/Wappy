@@ -10,20 +10,70 @@ interface VoiceRecorderButtonProps {
   onAudioUploaded: (audioUrl: string) => Promise<void>;
 }
 
-function pickAudioMime(): { mimeType: string; ext: string } {
-  if (typeof MediaRecorder === "undefined") {
-    return { mimeType: "audio/ogg", ext: "ogg" };
-  }
+function pickRecorderMime(): string | undefined {
+  if (typeof MediaRecorder === "undefined") return undefined;
   const candidates = [
-    { mimeType: "audio/ogg;codecs=opus", ext: "ogg" },
-    { mimeType: "audio/mp4", ext: "m4a" },
-    { mimeType: "audio/webm;codecs=opus", ext: "webm" },
-    { mimeType: "audio/webm", ext: "webm" },
+    "audio/webm;codecs=opus",
+    "audio/webm",
+    "audio/ogg;codecs=opus",
+    "audio/mp4",
   ];
-  for (const c of candidates) {
-    if (MediaRecorder.isTypeSupported(c.mimeType)) return c;
+  for (const mime of candidates) {
+    if (MediaRecorder.isTypeSupported(mime)) return mime;
   }
-  return { mimeType: "audio/ogg", ext: "ogg" };
+  return undefined;
+}
+
+/**
+ * Decodifica el audio grabado del navegador y lo codifica a MP3 estándar (audio/mpeg, 64 kbps),
+ * 100% compatible con Meta WhatsApp Cloud API en Android Chrome, iOS Safari y escritorio
+ * (evita error 131053 de fragmentos MP4/WebM y asegura duración real exacta).
+ */
+async function encodeBlobToMp3File(rawBlob: Blob): Promise<File> {
+  const AudioCtx =
+    window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+  const audioCtx = new AudioCtx();
+
+  try {
+    const arrayBuffer = await rawBlob.arrayBuffer();
+    const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
+
+    // Mezclar a mono (ideal para notas de voz: mitad de tamaño, carga instantánea)
+    const sampleRate = audioBuffer.sampleRate;
+    const length = audioBuffer.length;
+    const pcm = new Int16Array(length);
+    const ch0 = audioBuffer.getChannelData(0);
+    const ch1 = audioBuffer.numberOfChannels > 1 ? audioBuffer.getChannelData(1) : null;
+
+    for (let i = 0; i < length; i++) {
+      const sample = ch1 ? (ch0[i] + ch1[i]) * 0.5 : ch0[i];
+      const clamped = Math.max(-1, Math.min(1, sample));
+      pcm[i] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
+    }
+
+    const { Mp3Encoder } = await import("@breezystack/lamejs");
+    const encoder = new Mp3Encoder(1, sampleRate, 64);
+    const mp3Parts: BlobPart[] = [];
+    const blockSize = 1152;
+
+    for (let i = 0; i < pcm.length; i += blockSize) {
+      const chunk = pcm.subarray(i, i + blockSize);
+      const encoded = encoder.encodeBuffer(chunk);
+      if (encoded.length > 0) {
+        mp3Parts.push(new Uint8Array(encoded));
+      }
+    }
+
+    const flushed = encoder.flush();
+    if (flushed.length > 0) {
+      mp3Parts.push(new Uint8Array(flushed));
+    }
+
+    const mp3Blob = new Blob(mp3Parts, { type: "audio/mpeg" });
+    return new File([mp3Blob], `nota-voz-${Date.now()}.mp3`, { type: "audio/mpeg" });
+  } finally {
+    await audioCtx.close().catch(() => {});
+  }
 }
 
 export function VoiceRecorderButton({
@@ -40,6 +90,7 @@ export function VoiceRecorderButton({
   const chunksRef = useRef<Blob[]>([]);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const cancelledRef = useRef(false);
+  const stoppingRef = useRef(false);
 
   const cleanup = () => {
     if (timerRef.current) {
@@ -64,13 +115,16 @@ export function VoiceRecorderButton({
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const { mimeType, ext } = pickAudioMime();
-      const recorder = new MediaRecorder(stream, { mimeType });
+      const preferredMime = pickRecorderMime();
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
 
       streamRef.current = stream;
       recorderRef.current = recorder;
       chunksRef.current = [];
       cancelledRef.current = false;
+      stoppingRef.current = false;
 
       recorder.ondataavailable = (e) => {
         if (e.data && e.data.size > 0) chunksRef.current.push(e.data);
@@ -78,17 +132,20 @@ export function VoiceRecorderButton({
 
       recorder.onstop = async () => {
         const shouldSend = !cancelledRef.current && chunksRef.current.length > 0;
-        const cleanMime = mimeType.split(";")[0];
-        const blob = new Blob(chunksRef.current, { type: cleanMime });
+        const rawMime = recorder.mimeType || preferredMime || "audio/webm";
+        const rawBlob = new Blob(chunksRef.current, { type: rawMime });
         cleanup();
 
-        if (!shouldSend || blob.size === 0) return;
+        if (!shouldSend || rawBlob.size === 0) {
+          stoppingRef.current = false;
+          return;
+        }
 
         setUploading(true);
         try {
-          const file = new File([blob], `nota-voz-${Date.now()}.${ext}`, { type: cleanMime });
+          const mp3File = await encodeBlobToMp3File(rawBlob);
           const formData = new FormData();
-          formData.append("file", file);
+          formData.append("file", mp3File);
 
           const authHeaders = await tenantRequestHeaders(tenantId);
           const uploadHeaders: Record<string, string> = {};
@@ -107,10 +164,12 @@ export function VoiceRecorderButton({
           } else {
             alert(data.error || "No se pudo subir la nota de voz.");
           }
-        } catch {
-          alert("Error subiendo la nota de voz.");
+        } catch (err) {
+          console.error("Error procesando nota de voz:", err);
+          alert("No se pudo procesar o enviar la nota de voz.");
         } finally {
           setUploading(false);
+          stoppingRef.current = false;
         }
       };
 
@@ -124,6 +183,8 @@ export function VoiceRecorderButton({
   };
 
   const stopAndSend = () => {
+    if (stoppingRef.current) return;
+    stoppingRef.current = true;
     cancelledRef.current = false;
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
       recorderRef.current.stop();
@@ -131,11 +192,14 @@ export function VoiceRecorderButton({
   };
 
   const cancelRecording = () => {
+    if (stoppingRef.current) return;
+    stoppingRef.current = true;
     cancelledRef.current = true;
     if (recorderRef.current && recorderRef.current.state !== "inactive") {
       recorderRef.current.stop();
     } else {
       cleanup();
+      stoppingRef.current = false;
     }
   };
 
