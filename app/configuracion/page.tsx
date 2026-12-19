@@ -324,10 +324,10 @@ export default function ConfiguracionPage() {
             />
           </div>
 
-          {/* WhatsApp de Aviso en Handoff */}
+          {/* WhatsApp del Dueño / Alertas Importantes */}
           <div className="space-y-1.5">
             <label className="text-xs font-semibold text-slate-300">
-              WhatsApp de Alertas de Handoff (Opcional)
+              WhatsApp del Dueño / Alertas Importantes
             </label>
             <input
               type="text"
@@ -337,7 +337,7 @@ export default function ConfiguracionPage() {
               className="w-full rounded-lg border border-line bg-ink/70 px-3.5 py-2 text-xs sm:text-sm text-white placeholder:text-slate-500 outline-none focus:border-signal/50 transition"
             />
             <p className="text-[11px] text-slate-400">
-              Recibirá un resumen ejecutivo automático por WhatsApp cuando un cliente pida asesor o urgencia.
+              Recibirá alertas automáticas por WhatsApp cuando un cliente necesite asistencia humana o ocurra algo importante (urgencias, reclamos, pagos/cierres, pedidos VIP o pausa por cuota).
             </p>
           </div>
 

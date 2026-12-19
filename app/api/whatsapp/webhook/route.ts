@@ -17,7 +17,12 @@ import {
   evaluateTenantAiQuota,
   getNextMonthlyResetIso,
 } from "@/lib/planQuota";
-import { searchCatalog, formatCatalogForPrompt } from "@/lib/catalog";
+import {
+  searchCatalog,
+  formatCatalogForPrompt,
+  filterCatalogProductsForPhotoSend,
+  normalizeImageUrl,
+} from "@/lib/catalog";
 import { uploadWhatsAppMediaToStorage } from "@/lib/mediaStorage";
 import { getActiveBotConfig } from "@/lib/botConfig";
 import {
@@ -30,6 +35,10 @@ import {
   updateAppointmentDetails,
 } from "@/lib/appointments";
 import { VALID_CRM_TAG_IDS } from "@/lib/tags";
+import {
+  notifyTenantOwner,
+  shouldTriggerImportantOwnerAlert,
+} from "@/lib/ownerAlerts";
 
 // Permitir hasta 60s en Vercel Serverless para descarga de audios/fotos + Gemini + envío WhatsApp
 export const maxDuration = 60;
@@ -601,6 +610,23 @@ export async function POST(request: NextRequest) {
                     sender: "system",
                     content: `Límite mensual del plan alcanzado (${quotaEval.effectiveUsed}/${quotaEval.limit} respuestas IA). Bot pausado automáticamente: continúa respondiendo de forma manual.`,
                   });
+
+                  // Notificar al dueño del tenant que el bot se pausó y el cliente espera atención manual
+                  await notifyTenantOwner(
+                    {
+                      tenantId,
+                      conversationId,
+                      contactName,
+                      contactPhone: fromPhone,
+                      category: "quota_exceeded",
+                      severity: "alta",
+                      title: "Bot pausado — Límite mensual alcanzado",
+                      reason: `Cuota IA agotada (${quotaEval.effectiveUsed}/${quotaEval.limit})`,
+                      summary: `El cliente escribió: "${messageText.slice(0, 180)}" y espera atención manual.`,
+                      recommendedAction: "Responder manualmente en el chat o ampliar el plan del tenant.",
+                    },
+                    { recordSystemCard: false }
+                  ).catch(() => {});
                   continue;
                 }
               }
@@ -609,13 +635,34 @@ export async function POST(request: NextRequest) {
             }
 
             // 1. Obtener los 20 mensajes MÁS RECIENTES en orden cronológico para la memoria de la IA
-            const { data: rawHistoryMsgs } = await supabase
+            let rawHistoryMsgs: Array<{
+              sender: string;
+              content: string;
+              created_at: string;
+              media_url?: string | null;
+              media_type?: string | null;
+            }> | null = null;
+
+            const { data: historyWithMedia, error: historyMediaErr } = await supabase
               .from("messages")
-              .select("sender, content, created_at")
+              .select("sender, content, created_at, media_url, media_type")
               .eq("tenant_id", tenantId)
               .eq("conversation_id", conversationId)
               .order("created_at", { ascending: false })
               .limit(20);
+
+            if (!historyMediaErr) {
+              rawHistoryMsgs = historyWithMedia;
+            } else {
+              const { data: historyFallback } = await supabase
+                .from("messages")
+                .select("sender, content, created_at")
+                .eq("tenant_id", tenantId)
+                .eq("conversation_id", conversationId)
+                .order("created_at", { ascending: false })
+                .limit(20);
+              rawHistoryMsgs = historyFallback;
+            }
 
             const historyMsgs = (rawHistoryMsgs || []).reverse();
 
@@ -640,14 +687,49 @@ export async function POST(request: NextRequest) {
 
             const priorHistory = (historyMsgs || []).slice(0, lastBotIdx + 1);
 
+            // Último mensaje de texto del bot (excluyendo captions de imágenes) para detectar si ofreció reenviar foto
+            let lastBotTextMessage: string | null = null;
+            for (let i = priorHistory.length - 1; i >= 0; i--) {
+              const m = priorHistory[i];
+              if (m.sender === "bot" && m.media_type !== "image") {
+                lastBotTextMessage = m.content;
+                break;
+              }
+            }
+
             console.log(`🤖 Generando respuesta consolidada para ${fromPhone} (${unrepliedClientMsgs.length} mensaje(s)): "${combinedClientText.replace(/\n/g, " // ")}"`);
 
-            // 3. Consultar en paralelo: Catálogo real + Disponibilidad real de Google Calendar / Agenda
-            const [catalogItems, availabilityContext] = await Promise.all([
+            // 3. Consultar en paralelo: Catálogo real + Disponibilidad real + Fotos ya enviadas en este chat
+            const sentImageUrlsPromise = (async (): Promise<Set<string>> => {
+              const urls = new Set<string>();
+              try {
+                const { data: sentImgRows, error: sentImgErr } = await supabase
+                  .from("messages")
+                  .select("media_url")
+                  .eq("tenant_id", tenantId)
+                  .eq("conversation_id", conversationId)
+                  .eq("sender", "bot")
+                  .eq("media_type", "image")
+                  .not("media_url", "is", null);
+
+                if (!sentImgErr && sentImgRows) {
+                  for (const row of sentImgRows) {
+                    const normalized = normalizeImageUrl((row as any).media_url);
+                    if (normalized) urls.add(normalized);
+                  }
+                }
+              } catch {
+                // Compatibilidad si la columna media_url aún no existe
+              }
+              return urls;
+            })();
+
+            const [catalogItems, availabilityContext, sentImageUrls] = await Promise.all([
               searchCatalog(tenantId, combinedClientText, 6),
               formatAvailabilityForPrompt(tenantId, fromPhone),
+              sentImageUrlsPromise,
             ]);
-            const catalogContext = formatCatalogForPrompt(catalogItems);
+            const catalogContext = formatCatalogForPrompt(catalogItems, sentImageUrls);
 
             // Generar respuesta con Gemini inyectando catálogo + agenda real
             const aiResult = await generateAIResponse(
@@ -664,6 +746,7 @@ export async function POST(request: NextRequest) {
 
             // 3.5 Ejecutar acción real de Agenda / Google Calendar (book / reschedule / cancel)
             let appointmentBooked = false;
+            let ownerNotifiedInTurn = false;
             if (aiResult.appointmentAction) {
               const action = aiResult.appointmentAction;
               const calSettings = await getCalendarSettings(tenantId);
@@ -709,16 +792,27 @@ export async function POST(request: NextRequest) {
                     content: `📅 Cita agendada (${appt.google_event_id ? "Google Calendar + CRM" : "CRM"}): ${formatLocalDateTimeSpanish(appt.start_at, appt.timezone)} — ${appt.reason || appt.title}`,
                   });
 
-                  // Aviso urgente al especialista si el cliente reportó emergencia
-                  if (action.isUrgent && calSettings.daily_report_phone) {
-                    const alertDigits = calSettings.daily_report_phone.replace(/\D/g, "").trim();
-                    if (alertDigits && alertDigits !== fromPhone.replace(/\D/g, "").trim()) {
-                      await sendWhatsAppMessage(
-                        alertDigits,
-                        `🚨 *CITA URGENTE AGENDADA*\n👤 ${appt.patient_name} (${fromPhone})\n📅 ${formatLocalDateTimeSpanish(appt.start_at, appt.timezone)}\n🩺 Motivo: ${appt.reason || appt.title}`,
-                        { tenantId }
-                      ).catch(() => {});
-                    }
+                  // Aviso urgente al dueño/especialista si el cliente reportó emergencia
+                  if (action.isUrgent) {
+                    ownerNotifiedInTurn = true;
+                    await notifyTenantOwner(
+                      {
+                        tenantId,
+                        conversationId,
+                        contactName: appt.patient_name || contactName,
+                        contactPhone: fromPhone,
+                        category: "urgent_appointment",
+                        severity: "alta",
+                        title: "Cita Urgente Agendada",
+                        reason: appt.reason || appt.title || "Urgencia reportada por el cliente",
+                        summary: `Agendada para ${formatLocalDateTimeSpanish(appt.start_at, appt.timezone)}.`,
+                        recommendedAction: "Revisar el caso prioritariamente y confirmar con el cliente.",
+                      },
+                      {
+                        recordSystemCard: true,
+                        dailyReportPhone: calSettings.daily_report_phone,
+                      }
+                    ).catch(() => {});
                   }
                 } else {
                   const altText =
@@ -789,6 +883,26 @@ export async function POST(request: NextRequest) {
                     sender: "system",
                     content: `❌ Cita cancelada por el cliente (liberada en agenda).`,
                   });
+
+                  ownerNotifiedInTurn = true;
+                  await notifyTenantOwner(
+                    {
+                      tenantId,
+                      conversationId,
+                      contactName,
+                      contactPhone: fromPhone,
+                      category: "appointment_cancelled",
+                      severity: "media",
+                      title: "Cita Cancelada por Cliente",
+                      reason: "El cliente canceló su cita y el horario quedó libre en la agenda",
+                      summary: `Mensaje del cliente: "${combinedClientText.slice(0, 180)}"`,
+                      recommendedAction: "Verificar disponibilidad o dar seguimiento si desea reprogramar.",
+                    },
+                    {
+                      recordSystemCard: true,
+                      dailyReportPhone: calSettings.daily_report_phone,
+                    }
+                  ).catch(() => {});
                 }
               }
             }
@@ -815,6 +929,7 @@ export async function POST(request: NextRequest) {
               });
 
               // 5.1 Enviar fotos oficiales del catálogo si la IA las solicitó (estrictamente aisladas al tenant)
+              // Política anti-spam de fotos: primera vez se envía; si ya se envió en este chat, solo se reenvía si el cliente lo pide/confirma.
               if (aiResult.mediaProductIds && aiResult.mediaProductIds.length > 0) {
                 try {
                   const { data: photoProducts } = await supabase
@@ -825,9 +940,23 @@ export async function POST(request: NextRequest) {
                     .in("id", aiResult.mediaProductIds.slice(0, 3))
                     .not("image_url", "is", null);
 
-                  for (const prod of photoProducts || []) {
-                    const imgUrl = typeof prod.image_url === "string" ? prod.image_url.trim() : "";
-                    if (!imgUrl || !/^https?:\/\//i.test(imgUrl)) continue;
+                  const allowedPhotoProducts = filterCatalogProductsForPhotoSend(
+                    photoProducts || [],
+                    sentImageUrls,
+                    combinedClientText,
+                    lastBotTextMessage
+                  );
+
+                  const suppressedCount = (photoProducts || []).length - allowedPhotoProducts.length;
+                  if (suppressedCount > 0) {
+                    console.log(
+                      `🖼️ [CatalogPhoto] ${suppressedCount} foto(s) ya enviada(s) previamente omitida(s) para ${fromPhone} (solo texto).`
+                    );
+                  }
+
+                  for (const prod of allowedPhotoProducts) {
+                    const imgUrl = normalizeImageUrl(prod.image_url);
+                    if (!imgUrl) continue;
 
                     const priceText =
                       typeof prod.price === "number"
@@ -837,6 +966,7 @@ export async function POST(request: NextRequest) {
 
                     const imgRes = await sendWhatsAppImage(fromPhone, imgUrl, caption, { tenantId });
                     if (imgRes.success) {
+                      sentImageUrls.add(imgUrl);
                       await supabase.from("messages").insert({
                         tenant_id: tenantId,
                         conversation_id: conversationId,
@@ -962,35 +1092,46 @@ export async function POST(request: NextRequest) {
                 content: summaryCardContent,
               });
 
-              // Notificación inmediata al WhatsApp del dueño/asesor si está configurado
-              try {
-                const botConfig = await getActiveBotConfig(tenantId);
-                const alertPhone = botConfig.handoffAlertPhone?.replace(/\D/g, "").trim();
-                const clientDigits = fromPhone.replace(/\D/g, "").trim();
-                if (alertPhone && alertPhone.length >= 8 && alertPhone !== clientDigits) {
-                  const urgencyEmoji =
-                    handoffSummary.urgencyLevel === "alta"
-                      ? "🔴 ALTA"
-                      : handoffSummary.urgencyLevel === "media"
-                      ? "🟡 MEDIA"
-                      : "🟢 BAJA";
-                  const appUrl =
-                    process.env.NEXT_PUBLIC_APP_URL || "https://deploy-crm-bot.vercel.app";
-                  const alertText =
-                    `🚨 *Nuevo Handoff — ${botConfig.companyName || "CRM"}*\n` +
-                    `👤 Cliente: ${contactName} (${fromPhone})\n` +
-                    `⚡ Urgencia: ${urgencyEmoji}\n` +
-                    `🎯 Interés: ${handoffSummary.clientInterest}\n` +
-                    `📝 Resumen: ${handoffSummary.executiveSummary}\n` +
-                    `✅ Acción sugerida: ${handoffSummary.recommendedAction}\n\n` +
-                    `Abrir chat: ${appUrl}/chat?id=${conversationId}`;
-                  await sendWhatsAppMessage(alertPhone, alertText, { tenantId });
-                  console.log(`📲 Alerta de handoff enviada al asesor (${alertPhone}).`);
-                }
-              } catch (alertErr) {
-                console.warn("⚠️ No se pudo enviar alerta de handoff por WhatsApp:", alertErr);
-              }
+              // Notificación inmediata al WhatsApp del dueño del tenant (con fallback a daily_report_phone)
+              await notifyTenantOwner(
+                {
+                  tenantId,
+                  conversationId,
+                  contactName,
+                  contactPhone: fromPhone,
+                  category: "handoff",
+                  severity: handoffSummary.urgencyLevel,
+                  title: "Cliente requiere asistencia humana",
+                  reason: aiResult.handoffReason || "Derivado a atención humana",
+                  clientInterest: handoffSummary.clientInterest,
+                  summary: handoffSummary.executiveSummary,
+                  recommendedAction: handoffSummary.recommendedAction,
+                },
+                { recordSystemCard: false }
+              ).catch(() => {});
             } else {
+              // 6.1 Si NO hubo handoff, verificar si ocurrió un evento importante que el dueño deba conocer
+              if (!ownerNotifiedInTurn) {
+                const importantDecision = shouldTriggerImportantOwnerAlert(aiResult);
+                if (importantDecision.shouldNotify) {
+                  await notifyTenantOwner(
+                    {
+                      tenantId,
+                      conversationId,
+                      contactName,
+                      contactPhone: fromPhone,
+                      category: "important_event",
+                      severity: importantDecision.severity,
+                      title: "Alerta Importante del Bot",
+                      reason: importantDecision.reason,
+                      summary: `Cliente: "${combinedClientText.slice(0, 200)}"`,
+                      recommendedAction: "Revisar la conversación en el CRM por si requieres intervenir.",
+                    },
+                    { recordSystemCard: true }
+                  ).catch(() => {});
+                }
+              }
+
               const botNowIso = new Date().toISOString();
               const updatePayload: Record<string, any> = {
                 last_message_preview: finalReplyText,

@@ -65,6 +65,9 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin Markdown ni texto fuera del 
   "replyText": "Mensaje limpio para enviar por WhatsApp al cliente",
   "requestHandoff": false,
   "handoffReason": null,
+  "notifyOwner": false,
+  "ownerAlertReason": null,
+  "ownerAlertSeverity": "media",
   "detectedIntent": "consulta_producto",
   "conversationStage": "interesado",
   "suggestedTags": [],
@@ -75,7 +78,14 @@ Devuelve EXCLUSIVAMENTE un objeto JSON válido (sin Markdown ni texto fuera del 
   "mediaProductIds": [],
   "appointmentAction": null
 }
-- "mediaProductIds": arreglo con 0 a 3 IDs exactos (el valor dentro de [ID: ...]) de productos del catálogo que tengan la marca [FOTO DISPONIBLE], ÚNICAMENTE cuando el cliente pregunte por ese producto concreto o pida ver fotos/catálogo visual. Si no aplica o ningún producto tiene [FOTO DISPONIBLE], devuelve []. NUNCA inventes IDs ni URLs.
+- "notifyOwner": true cuando ocurra algo importante que el dueño del negocio deba saber de inmediato (incluso si no hace falta pausar el bot), como: cliente confirma compra o envía comprobante/datos de pago, queja/reclamo/garantía/molestia, pedido VIP o al mayoreo, urgencia/emergencia, o una solicitud crítica fuera del alcance del bot. Para saludos, consultas normales de catálogo o dudas rutinarias, devuelve false.
+- "ownerAlertReason": breve motivo concreto para el dueño cuando notifyOwner=true (o null si notifyOwner=false).
+- "ownerAlertSeverity": "alta" (emergencia, reclamo grave, comprobante de pago, cierre inmediato) | "media" (pedido VIP/mayoreo, solicitud importante) | "baja".
+- "mediaProductIds": arreglo con 0 a 3 IDs exactos (el valor dentro de [ID: ...]) de productos del catálogo para enviar foto por WhatsApp. REGLA ESTRICTA DE FOTOS:
+  1) Si un producto tiene [FOTO DISPONIBLE - AÚN NO ENVIADA]: inclúyelo ÚNICAMENTE la PRIMERA vez que el cliente pregunte por ese producto concreto o pida ver fotos/catálogo visual.
+  2) Si un producto tiene [FOTO YA ENVIADA EN ESTE CHAT]: NO lo incluyas en mediaProductIds cuando el cliente vuelva a preguntar por precio, stock, detalles o dudas sobre ese producto. Responde SOLO con texto y pregúntale brevemente al final si desea volver a ver la foto del producto (ej. "¿Quieres volver a ver la foto?").
+  3) Solo vuelve a incluir un producto con [FOTO YA ENVIADA EN ESTE CHAT] en mediaProductIds si el cliente pide explícitamente ver la foto de nuevo o responde afirmativamente cuando le preguntaste si deseaba volver a verla.
+  4) Para saludos, dudas generales, o si el cliente rechaza ver fotos, devuelve []. NUNCA inventes IDs ni URLs.
 - "detectedIntent": "consulta_producto" | "precio_disponibilidad" | "imagen_referencia" | "mayoreo_negociacion" | "cierre_apartado" | "agendar_cita" | "seguimiento" | "soporte" | "otro"
 - "conversationStage": "nuevo" | "interesado" | "cotizado" | "negociando" | "cerrado" | "handoff"
 - "suggestedTags": arreglo con 0 a 2 etiquetas del tablero Kanban que correspondan claramente a esta conversación, eligiendo ÚNICAMENTE entre:

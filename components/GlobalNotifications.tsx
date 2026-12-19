@@ -238,6 +238,77 @@ export function GlobalNotifications() {
 
             // Notificación nativa de escritorio
             sendDesktopNotification(notifTitle, notifBody, newMsg.conversation_id);
+          } else if (
+            newMsg.sender === "system" &&
+            typeof newMsg.content === "string" &&
+            newMsg.content.startsWith("{") &&
+            newMsg.content.includes("owner_alert_card")
+          ) {
+            const dedupeKey = `owner-alert-${newMsg.id}`;
+            if (recentAlertsRef.current.has(dedupeKey)) return;
+            recentAlertsRef.current.add(dedupeKey);
+            setTimeout(() => recentAlertsRef.current.delete(dedupeKey), 15000);
+
+            try {
+              const alertCard = JSON.parse(newMsg.content) as {
+                title?: string;
+                reason?: string;
+                summary?: string;
+                severity?: string;
+              };
+
+              playHandoffAlert();
+
+              let contactName = "Cliente";
+              let contactPhone = "";
+              try {
+                const { data: convData } = await supabase
+                  .from("conversations")
+                  .select("id, contacts(name, phone)")
+                  .eq("id", newMsg.conversation_id)
+                  .single();
+                const contact = (convData as any)?.contacts;
+                if (contact) {
+                  contactName = contact.name || contact.phone || "Cliente";
+                  contactPhone = contact.phone || "";
+                }
+              } catch {
+                // Continuar con valores por defecto
+              }
+
+              const notifTitle = alertCard.title || "Alerta Importante del Bot";
+              const notifSubtitle = contactPhone ? `${contactName} (${contactPhone})` : contactName;
+              const notifBody = alertCard.reason || alertCard.summary || "Requiere revisión del dueño.";
+
+              const notifItem: InAppNotification = {
+                id: `owner-alert-${Date.now()}-${Math.random()}`,
+                type: "handoff",
+                title: notifTitle,
+                subtitle: notifSubtitle,
+                body: notifBody,
+                conversationId: newMsg.conversation_id,
+                name: contactName,
+                phone: contactPhone,
+                createdAt: Date.now(),
+              };
+
+              setNotifications((prev) => [notifItem, ...prev.slice(0, 4)]);
+
+              pushNotificationToHistory({
+                id: `db-owner-alert-${newMsg.id}`,
+                type: "handoff",
+                title: notifTitle,
+                subtitle: notifSubtitle,
+                body: notifBody,
+                conversationId: newMsg.conversation_id,
+                href: `/chat?id=${newMsg.conversation_id}`,
+                createdAt: Date.now(),
+              });
+
+              sendDesktopNotification(notifTitle, `${notifSubtitle}: ${notifBody}`, newMsg.conversation_id);
+            } catch {
+              // Ignorar JSON malformado
+            }
           }
         }
       )

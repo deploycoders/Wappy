@@ -1468,11 +1468,61 @@ export default function ChatPage() {
 
                       if (isSystem) {
                         let handoffCardData: any = null;
+                        let ownerAlertData: any = null;
                         try {
                           if (message.content.startsWith("{") && message.content.includes("handoff_summary_card")) {
                             handoffCardData = JSON.parse(message.content);
+                          } else if (message.content.startsWith("{") && message.content.includes("owner_alert_card")) {
+                            ownerAlertData = JSON.parse(message.content);
                           }
                         } catch {}
+
+                        if (ownerAlertData) {
+                          const sevBadge = {
+                            alta: "bg-rose-500/20 border-rose-500/40 text-rose-300",
+                            media: "bg-amber-500/20 border-amber-500/40 text-amber-300",
+                            baja: "bg-sky-500/20 border-sky-500/40 text-sky-300",
+                          }[ownerAlertData.severity as "alta" | "media" | "baja"] || "bg-amber-500/20 border-amber-500/40 text-amber-300";
+
+                          return (
+                            <div key={message.id} className="flex justify-center my-3 px-2">
+                              <div className="w-full max-w-xl rounded-xl border border-rose-400/35 bg-gradient-to-br from-rose-500/12 via-panel to-panel p-4 shadow-xl backdrop-blur-md space-y-2">
+                                <div className="flex items-center justify-between border-b border-rose-400/20 pb-2">
+                                  <div className="flex items-center gap-2">
+                                    <span className="grid size-7 place-items-center rounded-lg bg-rose-400/20 text-rose-300 border border-rose-400/30">
+                                      <Zap className="size-4" />
+                                    </span>
+                                    <div>
+                                      <h4 className="text-xs font-bold uppercase tracking-wider text-rose-200">
+                                        {ownerAlertData.title || "Alerta Importante del Bot"}
+                                      </h4>
+                                      <p className="text-[10px] text-slate-400">
+                                        {ownerAlertData.whatsappNotified
+                                          ? "Notificación enviada al WhatsApp del dueño"
+                                          : "Alerta registrada en el CRM"}
+                                      </p>
+                                    </div>
+                                  </div>
+                                  <span className={`rounded-full border px-2.5 py-0.5 text-[10px] font-semibold uppercase ${sevBadge}`}>
+                                    Prioridad {ownerAlertData.severity || "Media"}
+                                  </span>
+                                </div>
+
+                                <div className="space-y-1.5 text-xs text-slate-200">
+                                  <p className="text-slate-100 font-medium">{ownerAlertData.reason}</p>
+                                  {ownerAlertData.summary && (
+                                    <p className="text-[11px] text-slate-300 leading-relaxed">{ownerAlertData.summary}</p>
+                                  )}
+                                  {ownerAlertData.recommendedAction && (
+                                    <p className="text-[11px] text-amber-200 pt-1">
+                                      <span className="font-semibold">Acción sugerida:</span> {ownerAlertData.recommendedAction}
+                                    </p>
+                                  )}
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        }
 
                         if (handoffCardData) {
                           const urgencyBadge = {

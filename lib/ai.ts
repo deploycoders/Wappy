@@ -16,6 +16,8 @@ export function getGenAIClient(): GoogleGenAI | null {
 export interface ConversationMessage {
   sender: "client" | "bot" | "agent" | "system";
   content: string;
+  media_url?: string | null;
+  media_type?: string | null;
 }
 
 export interface AppointmentAction {
@@ -32,6 +34,9 @@ export interface AIResponse {
   replyText: string;
   requestHandoff: boolean;
   handoffReason?: string;
+  notifyOwner?: boolean;
+  ownerAlertReason?: string;
+  ownerAlertSeverity?: "alta" | "media" | "baja";
   detectedIntent?: string;
   conversationStage?: string;
   suggestedTags?: string[];
@@ -455,7 +460,12 @@ export async function generateAIResponse(
   try {
     const formattedHistory = history
       .filter((m) => m.sender !== "system")
-      .map((m) => `${m.sender === "client" ? "Cliente" : "Asistente"}: ${m.content}`)
+      .map((m) => {
+        if (m.sender === "bot" && m.media_type === "image") {
+          return `Asistente: [Foto enviada del producto: ${m.content}]`;
+        }
+        return `${m.sender === "client" ? "Cliente" : "Asistente"}: ${m.content}`;
+      })
       .join("\n");
 
     const prompt = `
@@ -564,10 +574,23 @@ export function extractCleanReply(rawText: string): AIResponse {
             ).slice(0, 3)
           : undefined;
 
+        const ownerAlertSeverity =
+          parsed.ownerAlertSeverity === "alta" ||
+          parsed.ownerAlertSeverity === "media" ||
+          parsed.ownerAlertSeverity === "baja"
+            ? parsed.ownerAlertSeverity
+            : undefined;
+
         return {
           replyText: cleanJsonArtifacts(reply) || fallbackText,
           requestHandoff: Boolean(parsed.requestHandoff),
           handoffReason: parsed.handoffReason || undefined,
+          notifyOwner: Boolean(parsed.notifyOwner),
+          ownerAlertReason:
+            typeof parsed.ownerAlertReason === "string" && parsed.ownerAlertReason.trim()
+              ? parsed.ownerAlertReason.trim()
+              : undefined,
+          ownerAlertSeverity,
           detectedIntent: parsed.detectedIntent || undefined,
           conversationStage: parsed.conversationStage || undefined,
           suggestedTags,

@@ -131,10 +131,115 @@ export async function getAllActiveCatalog(
 }
 
 /**
+ * Normaliza una URL de imagen para comparaciones consistentes.
+ */
+export function normalizeImageUrl(url?: string | null): string {
+  return typeof url === "string" ? url.trim() : "";
+}
+
+function normalizeSpanishText(text: string): string {
+  return text
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+const NEGATIVE_PHOTO_PATTERNS = [
+  /\bsin\s+(?:la\s+|las\s+)?(?:foto|fotos|imagen|imagenes)\b/,
+  /\bno\s+(?:quiero|necesito|deseo|hace\s+falta|es\s+necesario|me\s+(?:mandes|envies|muestres|pases)|mandes|envies)\b/,
+  /\bno\s*,?\s*gracias\b/,
+  /\bsolo\s+(?:texto|el\s+precio|dime|info|informacion)\b/,
+  /^(?:no|nop|nope|nah|ninguna|nada)\b/,
+];
+
+const EXPLICIT_PHOTO_REQUEST_PATTERNS = [
+  /\b(?:foto|fotos|imagen|imagenes|fotografia|fotografias|catalogo\s+visual)\b/,
+  /\bvolver\s+a\s+ver(?:l[oa]s?)?\b/,
+  /\bver(?:l[oa]s?)?\s+(?:otra\s+vez|de\s+nuevo|nuevamente)\b/,
+  /\b(?:muestrame|muestramel[oa]s?|ensename|ensenamel[oa]s?|mandamel[oa]s?|enviamel[oa]s?|pasamel[oa]s?)\b/,
+  /\b(?:mandame|enviame|pasame)\s+(?:la|el|las|los)\b/,
+  /\bquiero\s+ver(?:l[oa]s?|\s+el\s+producto|\s+la\s+foto)?\b/,
+  /\bpuedo\s+ver(?:l[oa]s?|\s+el\s+producto|\s+la\s+foto)?\b/,
+  /\bver\s+(?:el\s+producto|la\s+referencia|como\s+(?:es|se\s+ve|luce))\b/,
+];
+
+const BOT_OFFERED_PHOTO_PATTERN =
+  /\b(?:foto|fotos|imagen|imagenes|volver\s+a\s+ver|ver(?:l[oa]s?)?\s+(?:de\s+nuevo|otra\s+vez|nuevamente)|ver\s+el\s+producto)\b/;
+
+const AFFIRMATIVE_REPLY_PATTERN =
+  /^(?:si|sii+|sip|claro|por\s+favor|porfa|dale|ok|okay|vale|bueno|de\s+acuerdo|listo|va|yes|mandala|mandalo|enviala|envialo|muestramela|muestramelo|si\s*,?\s*(?:por\s+favor|porfa|claro|dale|gracias|mandala|mandalo|enviala|envialo|quiero))(?:\b|[!.?,\s]|$)/;
+
+/**
+ * Determina si el cliente pidió explícitamente volver a ver la foto del producto
+ * o respondió afirmativamente a una oferta previa del bot para reenviarla.
+ */
+export function shouldAllowProductPhotoResend(
+  latestClientMessage: string,
+  lastBotTextMessage?: string | null
+): boolean {
+  const clientNorm = normalizeSpanishText(latestClientMessage || "");
+  if (!clientNorm) return false;
+
+  if (NEGATIVE_PHOTO_PATTERNS.some((re) => re.test(clientNorm))) {
+    return false;
+  }
+
+  if (EXPLICIT_PHOTO_REQUEST_PATTERNS.some((re) => re.test(clientNorm))) {
+    return true;
+  }
+
+  const botNorm = normalizeSpanishText(lastBotTextMessage || "");
+  const botOfferedPhoto =
+    Boolean(botNorm) &&
+    botNorm.includes("?") &&
+    BOT_OFFERED_PHOTO_PATTERN.test(botNorm);
+
+  if (botOfferedPhoto && AFFIRMATIVE_REPLY_PATTERN.test(clientNorm)) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
+ * Filtra los productos candidatos para envío de imagen:
+ * - Si la foto nunca se envió en este chat, permite enviarla (primera vez).
+ * - Si ya se envió antes en este chat, solo permite reenviarla si el cliente lo pidió o confirmó.
+ */
+export function filterCatalogProductsForPhotoSend<
+  T extends { image_url?: string | null }
+>(
+  products: T[],
+  sentImageUrls: ReadonlySet<string>,
+  latestClientMessage: string,
+  lastBotTextMessage?: string | null
+): T[] {
+  const allowResend = shouldAllowProductPhotoResend(
+    latestClientMessage,
+    lastBotTextMessage
+  );
+
+  return products.filter((prod) => {
+    const imgUrl = normalizeImageUrl(prod.image_url);
+    if (!imgUrl || !/^https?:\/\//i.test(imgUrl)) return false;
+
+    const alreadySent = sentImageUrls.has(imgUrl);
+    if (!alreadySent) return true;
+
+    return allowResend;
+  });
+}
+
+/**
  * Formatea una lista de productos para ser inyectada en el System Prompt de IA.
  * Si el tenant no tiene productos cargados aún, retorna cadena vacía para que opere con FAQs/Reglas.
  */
-export function formatCatalogForPrompt(items: CatalogItem[]): string {
+export function formatCatalogForPrompt(
+  items: CatalogItem[],
+  sentImageUrls?: ReadonlySet<string>
+): string {
   if (!items || items.length === 0) {
     return "";
   }
@@ -148,7 +253,12 @@ export function formatCatalogForPrompt(items: CatalogItem[]): string {
         : `EN STOCK (${item.stock_qty} disp.)`;
 
     const skuPart = item.sku ? `[SKU: ${item.sku}]` : "";
-    const photoPart = item.image_url ? " [FOTO DISPONIBLE]" : "";
+    const normalizedImg = normalizeImageUrl(item.image_url);
+    const photoPart = normalizedImg
+      ? sentImageUrls?.has(normalizedImg)
+        ? " [FOTO YA ENVIADA EN ESTE CHAT]"
+        : " [FOTO DISPONIBLE - AÚN NO ENVIADA]"
+      : "";
     const comparePart =
       item.compare_price && item.compare_price > item.price
         ? ` (Antes: ${item.currency} ${item.compare_price})`
